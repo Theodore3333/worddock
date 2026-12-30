@@ -2,11 +2,44 @@
 
 **选中英文，落到词坞。**
 
-一个吸附在屏幕左右侧的阅读单词本：在浏览器文章里选中或复制英文，浮框可以直接朗读发音，也可以点一下完成翻译并收进侧边本。桌面面板始终置顶、可换边、可调宽、可收起；拖住顶部可以移动到其他显示器，松手后自动贴到那块屏幕的右侧。浏览器最大化时仍留在屏幕边缘。
+一个吸附在屏幕左右侧的阅读单词本：在浏览器文章里选中或复制英文，浮框可以直接调用免费神经网络人声朗读，也可以点一下完成翻译并收进侧边本。桌面面板始终置顶、可换边、可调宽、可收起为 56px 墨绿小书签；拖住顶部可以移动到其他显示器，松手后自动贴到那块屏幕的右侧。浏览器最大化时仍留在屏幕边缘。
+
+> 🎮 **[在线交互演示（内嵌真实神经语音，打开即玩）](https://willbeboss.com/worddock/demo/)** · 🎬 **[40 秒高清带声演示视频（MP4）](https://willbeboss.com/worddock/worddock-demo.mp4)** · 🌐 **[产品主页](https://willbeboss.com/worddock/)** · ⬇️ **[下载 macOS 版（v1.0.4）](https://github.com/Theodore3333/worddock/releases/latest)**
+
+## 产品演示视频
+
+[![词坞 WordDock 40 秒产品演示（点击观看带神经网络人声的高清完整视频）](docs/screenshots/demo-preview.gif)](https://willbeboss.com/worddock/worddock-demo.mp4)
+
+> 点击上方动图观看 **40 秒带真实神经网络人声的高清 MP4 演示**（[在线播放](https://willbeboss.com/worddock/worddock-demo.mp4) ｜ [GitHub Release 下载](https://github.com/Theodore3333/worddock/releases/download/v1.0.4/worddock-demo.mp4)），或直接打开 **[在线交互演示](https://willbeboss.com/worddock/demo/)** 自己动手划词试听。
+
+## 产品截图
 
 ![词坞桌面效果示意](docs/screenshots/00-desktop-preview.png)
 
-> 桌面效果示意图：浏览器页面与词坞面板均来自真实截图，经拼合展示吸附形态；不是系统级截屏。文中截图均可在 [`docs/screenshots/`](docs/screenshots/) 找到。
+<table>
+  <tr>
+    <td width="50%" align="center">
+      <img src="docs/screenshots/09-extension-bubble.png" alt="划词浮框" /><br />
+      <sub><b>① 划词浮框</b>：选中或 ⌘C 复制英文，上方弹出深绿浮框</sub>
+    </td>
+    <td width="50%" align="center">
+      <img src="docs/screenshots/10-extension-result.png" alt="翻译结果卡" /><br />
+      <sub><b>② 翻译结果卡</b>：就地显示译文并自动收进右侧词坞</sub>
+    </td>
+  </tr>
+  <tr>
+    <td width="50%" align="center">
+      <img src="docs/screenshots/02-list.png" alt="侧边单词本与词卡朗读" width="320" /><br />
+      <sub><b>③ 侧边单词本（v1.0.4）</b>：搜索、收藏、词卡朗读、来源追溯</sub>
+    </td>
+    <td width="50%" align="center">
+      <img src="docs/screenshots/15-tts-settings.png" alt="v1.0.4 神经网络语音设置" width="320" /><br />
+      <sub><b>④ 免费神经网络朗读（v1.0.4）</b>：美音/英音 8 音色 + 语速 + OpenAI TTS</sub>
+    </td>
+  </tr>
+</table>
+
+> 完整截图集（含左侧停靠、56px 边缘小书签、AI 翻译设置、扩展弹窗等）均在 [`docs/screenshots/`](docs/screenshots/) 中。
 
 ## 立即体验
 
