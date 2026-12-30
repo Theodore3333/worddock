@@ -1,0 +1,37 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>词坞</title>
+    <link rel="stylesheet" href="popup.css" />
+  </head>
+  <body>
+    <main class="popup">
+      <header class="brand">
+        <img class="brand-icon" src="icons/icon48.png" alt="" width="42" height="42" />
+        <div class="brand-text">
+          <h1>词坞</h1>
+          <p>划词翻译 · 侧边单词本</p>
+        </div>
+      </header>
+
+      <section id="status" class="status is-checking" role="status" aria-live="polite">
+        <span class="status-dot" aria-hidden="true"></span>
+        <span id="statusText">正在检测词坞…</span>
+      </section>
+
+      <p id="hint" class="hint">
+        选中或复制英文，点文字上方的「发送到词坞」，译文会自动收入侧边单词本。
+      </p>
+
+      <button id="retry" class="primary-btn" type="button">重新检测</button>
+
+      <footer class="foot">
+        <span>词坞扩展 v1.0.2</span>
+        <span>本机连接</span>
+      </footer>
+    </main>
+    <script src="popup.js"></script>
+  </body>
+</html>

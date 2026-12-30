@@ -1,0 +1,27 @@
+{
+  "name": "worddock",
+  "version": "1.0.4",
+  "description": "词坞 WordDock — 吸附在屏幕侧边的划词翻译与单词本",
+  "main": "src/main/index.js",
+  "author": "WordDock",
+  "license": "MIT",
+  "private": true,
+  "scripts": {
+    "start": "node scripts/start.js",
+    "test": "node --test",
+    "e2e:desktop": "node scripts/e2e-desktop.mjs",
+    "e2e:extension": "node scripts/e2e-extension.mjs",
+    "e2e": "npm run e2e:desktop && npm run e2e:packaged && npm run e2e:extension",
+    "pack": "node scripts/pack.js",
+    "icons": "python3 scripts/gen_icons.py",
+    "e2e:packaged": "node scripts/e2e-packaged.mjs"
+  },
+  "devDependencies": {
+    "@electron/packager": "20.3.1",
+    "electron": "45.8.2",
+    "playwright-core": "1.66.1"
+  },
+  "engines": {
+    "node": ">=20"
+  }
+}

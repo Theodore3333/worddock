@@ -1,0 +1,236 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>On Quiet Reading — The Quiet Library</title>
+    <style>
+      :root {
+        color-scheme: light;
+        --paper: #f4efe4;
+        --ink: #222b25;
+        --muted: #7c857d;
+        --line: rgba(34, 43, 37, 0.13);
+      }
+
+      * {
+        box-sizing: border-box;
+      }
+
+      html {
+        background: var(--paper);
+      }
+
+      body {
+        margin: 0;
+        min-height: 100vh;
+        background:
+          radial-gradient(900px 500px at 80% -10%, rgba(65, 110, 85, 0.1), transparent 70%),
+          var(--paper);
+        color: var(--ink);
+        font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Helvetica Neue",
+          "PingFang SC", Arial, sans-serif;
+        -webkit-font-smoothing: antialiased;
+      }
+
+      .site-header {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        width: min(1120px, calc(100% - 64px));
+        margin: 0 auto;
+        padding: 26px 0 22px;
+        border-bottom: 1px solid var(--line);
+      }
+
+      .site-name {
+        font-family: "Iowan Old Style", "Palatino Linotype", Palatino, Georgia, serif;
+        font-size: 19px;
+        font-weight: 600;
+        letter-spacing: 0.01em;
+      }
+
+      .site-nav {
+        display: flex;
+        gap: 26px;
+        color: var(--muted);
+        font-size: 12px;
+        letter-spacing: 0.08em;
+        text-transform: uppercase;
+      }
+
+      .site-nav span {
+        padding-bottom: 2px;
+        border-bottom: 1px solid transparent;
+      }
+
+      .site-nav span:first-child {
+        color: var(--ink);
+        border-bottom-color: rgba(34, 43, 37, 0.35);
+      }
+
+      article {
+        width: min(720px, calc(100% - 48px));
+        margin: 0 auto;
+        padding: 56px 0 90px;
+      }
+
+      .kicker {
+        margin: 0 0 16px;
+        color: #4c6a57;
+        font-size: 11px;
+        font-weight: 700;
+        letter-spacing: 0.2em;
+        text-transform: uppercase;
+      }
+
+      h1 {
+        margin: 0;
+        font-family: "Iowan Old Style", "Palatino Linotype", Palatino, Georgia, serif;
+        font-size: clamp(42px, 6vw, 64px);
+        font-weight: 500;
+        letter-spacing: -0.025em;
+        line-height: 1.05;
+      }
+
+      .deck {
+        max-width: 560px;
+        margin: 22px 0 26px;
+        color: #59635b;
+        font-family: "Iowan Old Style", "Palatino Linotype", Palatino, Georgia, serif;
+        font-size: 21px;
+        font-style: italic;
+        line-height: 1.55;
+      }
+
+      .byline {
+        display: flex;
+        align-items: center;
+        gap: 11px;
+        padding-bottom: 26px;
+        border-bottom: 1px solid var(--line);
+        color: var(--muted);
+        font-size: 12px;
+      }
+
+      .avatar {
+        display: grid;
+        place-items: center;
+        width: 34px;
+        height: 34px;
+        border-radius: 50%;
+        background: #315c47;
+        color: #f7f1e3;
+        font-size: 11px;
+        font-weight: 700;
+        letter-spacing: 0.04em;
+      }
+
+      .byline strong {
+        display: block;
+        margin-bottom: 2px;
+        color: var(--ink);
+        font-size: 12.5px;
+        font-weight: 600;
+      }
+
+      article p {
+        margin: 0 0 1.35em;
+        font-family: "Iowan Old Style", "Palatino Linotype", Palatino, Georgia, serif;
+        font-size: 20px;
+        line-height: 1.82;
+        letter-spacing: 0.002em;
+      }
+
+      article p:first-of-type {
+        margin-top: 34px;
+      }
+
+      article p.lead::first-letter {
+        float: left;
+        padding: 7px 9px 0 0;
+        color: #274c3b;
+        font-family: "Iowan Old Style", "Palatino Linotype", Palatino, Georgia, serif;
+        font-size: 4.1em;
+        line-height: 0.76;
+      }
+
+      blockquote {
+        position: relative;
+        margin: 38px 0 34px;
+        padding: 6px 0 6px 26px;
+        border-left: 2px solid #bf8c3e;
+        color: #344b3d;
+        font-family: "Iowan Old Style", "Palatino Linotype", Palatino, Georgia, serif;
+        font-size: 28px;
+        font-style: italic;
+        line-height: 1.42;
+      }
+
+      .article-foot {
+        margin-top: 42px;
+        padding-top: 24px;
+        border-top: 1px solid var(--line);
+        color: var(--muted);
+        font-size: 11px;
+        letter-spacing: 0.06em;
+      }
+    </style>
+  </head>
+  <body>
+    <header class="site-header">
+      <div class="site-name">The Quiet Library</div>
+      <nav class="site-nav" aria-label="Site">
+        <span>Essays</span>
+        <span>Notes</span>
+        <span>About</span>
+      </nav>
+    </header>
+
+    <article>
+      <p class="kicker">Reading Notes · Essay</p>
+      <h1>On Quiet Reading</h1>
+      <p class="deck">Notes on attention, books, and the pleasure of going slowly.</p>
+      <div class="byline">
+        <span class="avatar" aria-hidden="true">AL</span>
+        <span>
+          <strong>Ada Lin</strong>
+          December 2026 · 6 min read
+        </span>
+      </div>
+
+      <p class="lead">
+        The quiet library smelled of old paper and distant rain. I had come with a list
+        of things to finish, and left with a single sentence I could not stop turning
+        over.
+      </p>
+
+      <p>
+        We are told to read more, faster, and with better metrics. Yet the books that
+        change us rarely surrender their meaning to speed. They ask for a kind of
+        attention that has become rare: the willingness to sit with a page until it
+        begins to answer back.
+      </p>
+
+      <blockquote>
+        Attention is the rarest and purest form of generosity.
+      </blockquote>
+
+      <p>
+        Give it to a book and the book gives you back a room you did not know you had.
+        There is no trick to this. Read a little. Stop. Read again. The sentence that
+        seemed plain at breakfast will be wearing a different coat by evening.
+      </p>
+
+      <p>
+        A good notebook is not a trophy cabinet. It is a place to set a thought down
+        long enough to see its shape, and to return to it when the light changes.
+      </p>
+
+      <footer class="article-foot">
+        The Quiet Library — slow reading, written down. This page is a local demo
+        fixture for WordDock.
+      </footer>
+    </article>
+  </body>
+</html>
