@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="wd_paper">#F7F2E8</color>
+    <color name="wd_paper_deep">#EFE8D9</color>
+    <color name="wd_surface">#FFFCF6</color>
+    <color name="wd_ink">#1E2B24</color>
+    <color name="wd_ink_soft">#43534A</color>
+    <color name="wd_muted">#848E85</color>
+    <color name="wd_line">#1A1E2B24</color>
+    <color name="wd_green">#25503D</color>
+    <color name="wd_green_dark">#1B3E2F</color>
+    <color name="wd_green_soft">#E7EFE8</color>
+    <color name="wd_cream">#F5EEDD</color>
+    <color name="wd_gold">#BD8A32</color>
+    <color name="wd_danger">#B24930</color>
+    <color name="wd_danger_soft">#18B24930</color>
+    <color name="wd_scrim">#59101C16</color>
+</resources>

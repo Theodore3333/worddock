@@ -1,0 +1,117 @@
+package com.worddock.android
+
+import com.worddock.android.data.TextNormalizer
+import com.worddock.android.data.WordDockStore
+import com.worddock.android.engine.EdgeTtsClient
+import com.worddock.android.engine.TranslatorService
+import com.worddock.android.model.TtsSettings
+import com.worddock.android.model.WordDockSettings
+import com.worddock.android.model.WordEntry
+import com.worddock.android.model.WordSource
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotEquals
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import java.nio.file.Files
+
+class WordDockCoreTest {
+
+    @Test
+    fun secMsGecV2MatchesReferenceVector() {
+        // Exact cross-platform parity check against the verified desktop Node.js vector
+        val token = EdgeTtsClient.generateSecMsGecV2(1700000000.0)
+        assertEquals(
+            "2CD23A2CA0B2595A-F3C846C370E05F9CC83ACC5F995C5F5D87A4D0F14CE8936A0F902E64099E38A2",
+            token
+        )
+        assertEquals(token, EdgeTtsClient.generateSecMsGecV2(1700000099.0))
+        assertNotEquals(token, EdgeTtsClient.generateSecMsGecV2(1700000400.0))
+    }
+
+    @Test
+    fun ssmlEscapingAndRateFormatting() {
+        assertEquals("+0%", EdgeTtsClient.formatEdgeRate(1.0f))
+        assertEquals("-15%", EdgeTtsClient.formatEdgeRate(0.85f))
+        assertEquals("+25%", EdgeTtsClient.formatEdgeRate(1.25f))
+        assertEquals("en-GB", EdgeTtsClient.inferVoiceLang("en-GB-SoniaNeural"))
+
+        val ssml = EdgeTtsClient.buildSsml("Tom & Jerry <1>", "en-GB-RyanNeural", 1.1f)
+        assertTrue(ssml.contains("xml:lang='en-GB'"))
+        assertTrue(ssml.contains("name='en-GB-RyanNeural'"))
+        assertTrue(ssml.contains("rate='+10%'"))
+        assertTrue(ssml.contains("Tom &amp; Jerry &lt;1&gt;"))
+    }
+
+    @Test
+    fun textNormalizerCleansWhitespaceAndDetectsEnglish() {
+        assertEquals("Hello world\n\nSecond line", TextNormalizer.normalize("  Hello\u00A0\u200B  world \r\n\r\n\r\n Second line "))
+        assertTrue(TextNormalizer.hasTranslatableEnglish("bibliophile"))
+        assertFalse(TextNormalizer.hasTranslatableEnglish("纯中文内容"))
+        assertTrue(TextNormalizer.isSingleWord("serendipity"))
+        assertFalse(TextNormalizer.isSingleWord("quiet library"))
+    }
+
+    @Test
+    fun translatorChunkingAndEntityDecoding() {
+        val longText = "The quiet library smelled of old paper and distant rain. ".repeat(20)
+        val chunks = TranslatorService.chunkParagraph(longText, 300)
+        assertTrue(chunks.size > 3)
+        chunks.forEach { assertTrue(it.length <= 300) }
+
+        assertEquals("Tom & \"Jerry\"'s", TranslatorService.decodeEntities("Tom &amp; &quot;Jerry&quot;&#39;s"))
+        assertEquals("译文", TranslatorService.cleanModelOutput("```text\n译文\n```"))
+    }
+
+    @Test
+    fun storeDeduplicatesPersistsAndRecovers() {
+        val tempDir = Files.createTempDirectory("worddock-android-test").toFile()
+        try {
+            val store = WordDockStore(tempDir)
+            val (first, dup1) = store.upsertCapture("  The quiet library. ", WordSource("chrome", "划词翻译"))
+            assertFalse(dup1)
+            store.updateEntry(first.id) {
+                it.copy(translation = "安静的图书馆。", status = WordEntry.STATUS_DONE)
+            }
+            val (second, dup2) = store.upsertCapture("The quiet library.")
+            assertTrue(dup2)
+            assertEquals(first.id, second.id)
+            assertEquals(1, store.getEntries().size)
+
+            store.toggleStar(first.id)
+            store.updateSettings {
+                it.copy(
+                    engine = WordEntry.ENGINE_DEEPSEEK,
+                    tts = TtsSettings(engine = TtsSettings.TTS_EDGE, rate = 2.5f, edgeVoice = "en-GB-SoniaNeural")
+                )
+            }
+
+            // Reload from disk
+            val reloaded = WordDockStore(tempDir)
+            assertEquals(1, reloaded.getEntries().size)
+            assertTrue(reloaded.getEntries().first().starred)
+            assertEquals("安静的图书馆。", reloaded.getEntries().first().translation)
+            assertEquals(WordEntry.ENGINE_DEEPSEEK, reloaded.getSettings().engine)
+            assertEquals(TtsSettings.MAX_RATE, reloaded.getSettings().tts.rate, 0.001f)
+            assertEquals("en-GB-SoniaNeural", reloaded.getSettings().tts.edgeVoice)
+        } finally {
+            tempDir.deleteRecursively()
+        }
+    }
+
+    @Test
+    fun settingsNormalizationClampsInvalidValues() {
+        val repaired = WordDockSettings(
+            engine = "invalid",
+            tts = TtsSettings(engine = "bogus", rate = 0.1f, edgeVoice = "bad voice!"),
+            ballSide = "top",
+            ballYFraction = 9.0f
+        ).normalized()
+        assertEquals(WordEntry.ENGINE_FREE, repaired.engine)
+        assertEquals(TtsSettings.TTS_EDGE, repaired.tts.engine)
+        assertEquals(TtsSettings.MIN_RATE, repaired.tts.rate, 0.001f)
+        assertEquals(TtsSettings.DEFAULT_EDGE_VOICE, repaired.tts.edgeVoice)
+        assertEquals("right", repaired.ballSide)
+        assertTrue(repaired.ballYFraction <= 0.86f)
+    }
+}
