@@ -4,4 +4,6 @@
     <string name="title_settings">词坞设置</string>
     <string name="action_worddock_translate">词坞翻译</string>
     <string name="action_worddock_speak">词坞朗读</string>
+    <string name="accessibility_service_label">词坞快捷取词</string>
+    <string name="accessibility_service_description">仅用于拖动悬浮球到 X、微信、Chrome 等应用的英文上松手查词，以及在划词或点复制时自动弹出词坞快捷浮框；不会收集或上传其他屏幕信息。</string>
 </resources>

@@ -21,6 +21,7 @@ import androidx.recyclerview.widget.RecyclerView
 import com.worddock.android.R
 import com.worddock.android.WordDockApp
 import com.worddock.android.overlay.FloatingDockService
+import com.worddock.android.overlay.WordDockAccessibilityService
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -37,6 +38,9 @@ class MainActivity : AppCompatActivity() {
     private lateinit var tvStatusDesc: TextView
     private lateinit var btnFloatingToggle: TextView
     private lateinit var btnMinimizeToBall: TextView
+    private lateinit var tvA11yBadge: TextView
+    private lateinit var tvA11yDesc: TextView
+    private lateinit var btnEnableA11y: TextView
     private lateinit var tvHistoryCount: TextView
     private lateinit var tvEmpty: TextView
     private lateinit var adapter: EntriesAdapter
@@ -55,6 +59,9 @@ class MainActivity : AppCompatActivity() {
         tvStatusDesc = findViewById(R.id.tvStatusDesc)
         btnFloatingToggle = findViewById(R.id.btnFloatingToggle)
         btnMinimizeToBall = findViewById(R.id.btnMinimizeToBall)
+        tvA11yBadge = findViewById(R.id.tvA11yBadge)
+        tvA11yDesc = findViewById(R.id.tvA11yDesc)
+        btnEnableA11y = findViewById(R.id.btnEnableA11y)
         tvHistoryCount = findViewById(R.id.tvHistoryCount)
         tvEmpty = findViewById(R.id.tvMainEmpty)
         val btnSettings = findViewById<ImageButton>(R.id.btnMainSettings)
@@ -95,7 +102,7 @@ class MainActivity : AppCompatActivity() {
                 requestOverlayPermission()
             } else if (FloatingDockService.isRunning) {
                 FloatingDockService.stop(this)
-                btnFloatingToggle.postDelayed({ refreshFloatingState() }, 200)
+                btnFloatingToggle.postDelayed({ refreshStatusCards() }, 200)
             } else {
                 requestNotifAndStartBall()
             }
@@ -112,6 +119,19 @@ class MainActivity : AppCompatActivity() {
             moveTaskToBack(true)
         }
 
+        btnEnableA11y.setOnClickListener {
+            runCatching {
+                startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
+                Toast.makeText(
+                    this,
+                    "在「已下载的应用」里找到「词坞快捷取词」并开启即可",
+                    Toast.LENGTH_LONG
+                ).show()
+            }.onFailure {
+                Toast.makeText(this, "请前往系统设置 → 无障碍 → 开启「词坞快捷取词」", Toast.LENGTH_LONG).show()
+            }
+        }
+
         scope.launch {
             app.store.entriesFlow.collectLatest { entries ->
                 tvHistoryCount.text = "共 ${entries.size} 条历史记录"
@@ -120,7 +140,6 @@ class MainActivity : AppCompatActivity() {
             }
         }
 
-        // Auto-start floating ball when already granted so opening the app immediately brings up the floating button.
         if (Settings.canDrawOverlays(this) && !FloatingDockService.isRunning) {
             FloatingDockService.start(this)
         }
@@ -134,7 +153,7 @@ class MainActivity : AppCompatActivity() {
         if (Settings.canDrawOverlays(this) && !FloatingDockService.isRunning) {
             FloatingDockService.start(this)
         }
-        refreshFloatingState()
+        refreshStatusCards()
     }
 
     override fun onDestroy() {
@@ -142,19 +161,19 @@ class MainActivity : AppCompatActivity() {
         super.onDestroy()
     }
 
-    private fun refreshFloatingState() {
+    private fun refreshStatusCards() {
         val granted = Settings.canDrawOverlays(this)
         val running = FloatingDockService.isRunning
         when {
             !granted -> {
                 tvStatusTitle.text = "需要开启悬浮窗权限"
-                tvStatusDesc.text = "授权后词坞会化作屏幕边缘的墨绿悬浮球；任意 App 划词也可直接点「词坞翻译 / 词坞朗读」。"
+                tvStatusDesc.text = "授权后词坞会化作屏幕边缘的墨绿悬浮球；点击看历史、长按翻译剪贴板、拖动可直接屏幕取词。"
                 btnFloatingToggle.text = "去开启悬浮窗权限"
                 btnMinimizeToBall.visibility = View.GONE
             }
             running -> {
                 tvStatusTitle.text = "词坞悬浮球已贴边运行"
-                tvStatusDesc.text = "点击悬浮球即可在任意阅读软件上方查看历史词本；选中英文点击「词坞翻译 / 词坞朗读」自动入本。"
+                tvStatusDesc.text = "轻点看历史词本 · 长按直接翻译剪贴板 · 拖到任意英文上松手查词。"
                 btnFloatingToggle.text = "关闭悬浮球"
                 btnMinimizeToBall.visibility = View.VISIBLE
             }
@@ -164,6 +183,21 @@ class MainActivity : AppCompatActivity() {
                 btnFloatingToggle.text = "开启词坞悬浮球"
                 btnMinimizeToBall.visibility = View.GONE
             }
+        }
+
+        val a11yEnabled = WordDockAccessibilityService.isEnabled(this)
+        if (a11yEnabled) {
+            tvA11yBadge.text = "已开启 ✓"
+            tvA11yBadge.setBackgroundResource(R.drawable.bg_chip_active)
+            tvA11yBadge.setTextColor(ContextCompat.getColor(this, R.color.wd_cream))
+            tvA11yDesc.text = "已就绪！在 X、微信、Chrome 里把悬浮球拖到英文上松手即可查词，或划词/点「复制」自动弹深绿浮框。"
+            btnEnableA11y.visibility = View.GONE
+        } else {
+            tvA11yBadge.text = "推荐开启"
+            tvA11yBadge.setBackgroundResource(R.drawable.bg_btn_soft)
+            tvA11yBadge.setTextColor(ContextCompat.getColor(this, R.color.wd_green))
+            tvA11yDesc.text = "开启后：① 把悬浮球拖到 X、微信、Chrome 任意英文上松手即查；② 划词或点「复制」自动弹深绿浮框（无需再点 Chrome 更多菜单）。"
+            btnEnableA11y.visibility = View.VISIBLE
         }
     }
 
@@ -190,7 +224,7 @@ class MainActivity : AppCompatActivity() {
     private fun tryStartFloatingBall() {
         if (Settings.canDrawOverlays(this)) {
             FloatingDockService.start(this)
-            btnFloatingToggle.postDelayed({ refreshFloatingState() }, 200)
+            btnFloatingToggle.postDelayed({ refreshStatusCards() }, 200)
         }
     }
 }

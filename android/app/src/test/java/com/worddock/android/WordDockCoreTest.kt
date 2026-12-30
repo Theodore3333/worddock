@@ -8,9 +8,12 @@ import com.worddock.android.model.TtsSettings
 import com.worddock.android.model.WordDockSettings
 import com.worddock.android.model.WordEntry
 import com.worddock.android.model.WordSource
+import com.worddock.android.overlay.ScreenTextSelector
+import com.worddock.android.overlay.TextNodeCandidate
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotEquals
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.nio.file.Files
@@ -113,5 +116,31 @@ class WordDockCoreTest {
         assertEquals(TtsSettings.DEFAULT_EDGE_VOICE, repaired.tts.edgeVoice)
         assertEquals("right", repaired.ballSide)
         assertTrue(repaired.ballYFraction <= 0.86f)
+    }
+
+    @Test
+    fun screenTextSelectorRecognizesCopyButtonsAndPicksTightestEnglishNode() {
+        assertTrue(ScreenTextSelector.isCopyActionLabel("复制"))
+        assertTrue(ScreenTextSelector.isCopyActionLabel("Copy"))
+        assertTrue(ScreenTextSelector.isCopyActionLabel("复制文字"))
+        assertTrue(ScreenTextSelector.isCopyActionLabel("Copy text"))
+        assertFalse(ScreenTextSelector.isCopyActionLabel("发送"))
+        assertFalse(ScreenTextSelector.isCopyActionLabel("Cancel"))
+        assertFalse(ScreenTextSelector.isCopyActionLabel(null))
+
+        val picked = ScreenTextSelector.pickBestCandidate(
+            listOf(
+                TextNodeCandidate("Full parent container with lots of tweets and nav chrome", area = 900_000L, depth = 2),
+                TextNodeCandidate("纯中文节点不应该被选中", area = 1_000L, depth = 10),
+                TextNodeCandidate("The quiet library smelled of old paper.", area = 42_000L, depth = 8),
+                TextNodeCandidate("A".repeat(2500), area = 5_000L, depth = 9)
+            )
+        )
+        assertEquals("The quiet library smelled of old paper.", picked)
+
+        val none = ScreenTextSelector.pickBestCandidate(
+            listOf(TextNodeCandidate("只有中文消息", area = 5_000L, depth = 4))
+        )
+        assertNull(none)
     }
 }

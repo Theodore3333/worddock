@@ -60,10 +60,10 @@
     <LinearLayout
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
-        android:layout_marginTop="14dp"
+        android:layout_marginTop="12dp"
         android:background="@drawable/bg_entry_card"
         android:orientation="vertical"
-        android:padding="15dp">
+        android:padding="14dp">
 
         <TextView
             android:id="@+id/tvStatusTitle"
@@ -71,50 +71,113 @@
             android:layout_height="wrap_content"
             android:text="词坞悬浮球"
             android:textColor="@color/wd_ink"
-            android:textSize="16sp"
+            android:textSize="15.5sp"
             android:textStyle="bold" />
 
         <TextView
             android:id="@+id/tvStatusDesc"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:layout_marginTop="5dp"
-            android:lineSpacingMultiplier="1.45"
+            android:layout_marginTop="4dp"
+            android:lineSpacingMultiplier="1.4"
             android:textColor="@color/wd_ink_soft"
-            android:textSize="13sp" />
+            android:textSize="12.5sp" />
 
         <LinearLayout
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:layout_marginTop="12dp"
+            android:layout_marginTop="10dp"
             android:orientation="horizontal">
 
             <TextView
                 android:id="@+id/btnFloatingToggle"
                 android:layout_width="0dp"
-                android:layout_height="40dp"
+                android:layout_height="38dp"
                 android:layout_weight="1"
                 android:background="@drawable/bg_btn_primary"
                 android:gravity="center"
                 android:text="开启悬浮球"
                 android:textColor="@color/wd_cream"
-                android:textSize="13.5sp"
+                android:textSize="13sp"
                 android:textStyle="bold" />
 
             <TextView
                 android:id="@+id/btnMinimizeToBall"
                 android:layout_width="0dp"
-                android:layout_height="40dp"
+                android:layout_height="38dp"
                 android:layout_marginStart="8dp"
                 android:layout_weight="1"
                 android:background="@drawable/bg_btn_soft"
                 android:gravity="center"
                 android:text="收起去阅读 →"
                 android:textColor="@color/wd_green"
-                android:textSize="13.5sp"
+                android:textSize="13sp"
                 android:textStyle="bold"
                 android:visibility="gone" />
         </LinearLayout>
+    </LinearLayout>
+
+    <!-- Accessibility Quick-Capture Card (X / WeChat / Chrome) -->
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="10dp"
+        android:background="@drawable/bg_entry_card"
+        android:orientation="vertical"
+        android:padding="14dp">
+
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:gravity="center_vertical"
+            android:orientation="horizontal">
+
+            <TextView
+                android:id="@+id/tvA11yTitle"
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_weight="1"
+                android:text="X / 微信 / Chrome 快捷取词"
+                android:textColor="@color/wd_ink"
+                android:textSize="14.5sp"
+                android:textStyle="bold" />
+
+            <TextView
+                android:id="@+id/tvA11yBadge"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:background="@drawable/bg_btn_soft"
+                android:paddingLeft="8dp"
+                android:paddingTop="3dp"
+                android:paddingRight="8dp"
+                android:paddingBottom="3dp"
+                android:text="未开启"
+                android:textColor="@color/wd_green"
+                android:textSize="11sp"
+                android:textStyle="bold" />
+        </LinearLayout>
+
+        <TextView
+            android:id="@+id/tvA11yDesc"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="5dp"
+            android:lineSpacingMultiplier="1.4"
+            android:text="开启后：① 把悬浮球拖到 X、微信、Chrome 任意英文上松手即查；② 划词或点「复制」自动弹深绿浮框（无需再点 Chrome 更多菜单）。"
+            android:textColor="@color/wd_ink_soft"
+            android:textSize="12sp" />
+
+        <TextView
+            android:id="@+id/btnEnableA11y"
+            android:layout_width="match_parent"
+            android:layout_height="36dp"
+            android:layout_marginTop="9dp"
+            android:background="@drawable/bg_btn_soft"
+            android:gravity="center"
+            android:text="去开启「词坞快捷取词」无障碍服务"
+            android:textColor="@color/wd_green"
+            android:textSize="12.5sp"
+            android:textStyle="bold" />
     </LinearLayout>
 
     <!-- History heading -->
@@ -122,7 +185,7 @@
         android:id="@+id/tvHistoryCount"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
-        android:layout_marginTop="16dp"
+        android:layout_marginTop="14dp"
         android:layout_marginBottom="8dp"
         android:text="历史翻译"
         android:textColor="@color/wd_muted"
@@ -148,10 +211,10 @@
             android:layout_gravity="center"
             android:gravity="center"
             android:lineSpacingMultiplier="1.5"
-            android:padding="24dp"
-            android:text="还没有词条记录\n在浏览器、Kindle、X 等任意应用里选中英文\n点系统菜单的「词坞翻译」或「词坞朗读」即可开始"
+            android:padding="20dp"
+            android:text="还没有词条记录\n把悬浮球拖到任意英文段落松手，或在 X / 微信复制英文后长按悬浮球即可翻译"
             android:textColor="@color/wd_muted"
-            android:textSize="13.5sp"
+            android:textSize="13sp"
             android:visibility="gone" />
     </FrameLayout>
 </LinearLayout>

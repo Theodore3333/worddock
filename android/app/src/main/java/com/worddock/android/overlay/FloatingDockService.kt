@@ -11,18 +11,22 @@ import android.content.Context
 import android.content.Intent
 import android.graphics.PixelFormat
 import android.os.Build
+import android.os.Handler
 import android.os.IBinder
+import android.os.Looper
 import android.provider.Settings
 import android.text.Editable
 import android.text.TextWatcher
 import android.view.ContextThemeWrapper
 import android.view.Gravity
+import android.view.HapticFeedbackConstants
 import android.view.LayoutInflater
 import android.view.MotionEvent
 import android.view.View
 import android.view.WindowManager
 import android.widget.EditText
 import android.widget.ImageButton
+import android.widget.ProgressBar
 import android.widget.TextView
 import android.widget.Toast
 import androidx.core.app.NotificationCompat
@@ -39,6 +43,7 @@ import com.worddock.android.ui.MainActivity
 import com.worddock.android.ui.SettingsActivity
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.collectLatest
@@ -51,8 +56,15 @@ class FloatingDockService : Service() {
         const val ACTION_START = "com.worddock.android.action.START"
         const val ACTION_STOP = "com.worddock.android.action.STOP"
         const val ACTION_SHOW_HISTORY = "com.worddock.android.action.SHOW_HISTORY"
+        const val ACTION_SHOW_QUICK_BUBBLE = "com.worddock.android.action.SHOW_QUICK_BUBBLE"
+        const val ACTION_CHECK_CLIPBOARD = "com.worddock.android.action.CHECK_CLIPBOARD"
+        const val EXTRA_TEXT = "extra_text"
+        const val EXTRA_SOURCE_LABEL = "extra_source_label"
+
         private const val CHANNEL_ID = "worddock_floating_channel"
         private const val NOTIF_ID = 37621
+        private const val QUICK_BUBBLE_SPEAK_TAG = "quick-bubble"
+        private const val CLIP_BANNER_SPEAK_TAG = "clip-banner"
 
         @Volatile
         var isRunning: Boolean = false
@@ -71,20 +83,56 @@ class FloatingDockService : Service() {
                 Intent(context, FloatingDockService::class.java).apply { action = ACTION_STOP }
             )
         }
+
+        fun showQuickBubbleFromOutside(context: Context, text: String, sourceLabel: String) {
+            if (!Settings.canDrawOverlays(context)) return
+            val intent = Intent(context, FloatingDockService::class.java).apply {
+                action = ACTION_SHOW_QUICK_BUBBLE
+                putExtra(EXTRA_TEXT, text)
+                putExtra(EXTRA_SOURCE_LABEL, sourceLabel)
+            }
+            ContextCompat.startForegroundService(context, intent)
+        }
+
+        fun triggerClipboardCheckFromOutside(context: Context, sourceLabel: String) {
+            if (!Settings.canDrawOverlays(context)) return
+            val intent = Intent(context, FloatingDockService::class.java).apply {
+                action = ACTION_CHECK_CLIPBOARD
+                putExtra(EXTRA_SOURCE_LABEL, sourceLabel)
+            }
+            ContextCompat.startForegroundService(context, intent)
+        }
     }
 
     private lateinit var windowManager: WindowManager
     private lateinit var themedContext: Context
+    private val mainHandler = Handler(Looper.getMainLooper())
     private val serviceScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
 
     private var ballView: View? = null
     private var ballParams: WindowManager.LayoutParams? = null
     private var tvBallCount: TextView? = null
 
+    private var dragPreviewView: View? = null
+    private var tvDragHint: TextView? = null
+    private var tvDragSnippet: TextView? = null
+
+    private var quickBubbleView: View? = null
+    private var quickBubbleAutoHideRunnable: Runnable? = null
+    private var quickTranslateJob: Job? = null
+    private var activeQuickBubbleSpeakBtn: TextView? = null
+    private var activeQuickCardSpeakBtn: TextView? = null
+
     private var panelView: View? = null
     private var adapter: EntriesAdapter? = null
+    private var activeClipSpeakBtn: TextView? = null
     private var filterStarredOnly = false
     private var searchQuery = ""
+
+    private var clipboardProbeView: View? = null
+    private var clipboardCheckRunnable: Runnable? = null
+    private var lastAutoPoppedClipboard: String = ""
+    private var dismissedBannerClipboard: String = ""
 
     private val app: WordDockApp
         get() = WordDockApp.instance
@@ -105,6 +153,8 @@ class FloatingDockService : Service() {
             return
         }
 
+        bindAudioStateListener()
+
         serviceScope.launch {
             app.store.entriesFlow.collectLatest { entries ->
                 tvBallCount?.text = entries.size.toString()
@@ -122,7 +172,23 @@ class FloatingDockService : Service() {
             ACTION_SHOW_HISTORY -> {
                 if (Settings.canDrawOverlays(this)) {
                     if (ballView == null) attachFloatingBall()
+                    hideQuickBubble()
                     showHistoryPanel()
+                }
+            }
+            ACTION_SHOW_QUICK_BUBBLE -> {
+                val text = TextNormalizer.normalize(intent.getStringExtra(EXTRA_TEXT))
+                val sourceLabel = intent.getStringExtra(EXTRA_SOURCE_LABEL).orEmpty().ifBlank { "屏幕取词" }
+                if (Settings.canDrawOverlays(this) && text.isNotBlank()) {
+                    if (ballView == null) attachFloatingBall()
+                    showQuickBubble(text, sourceLabel, autoTranslate = false)
+                }
+            }
+            ACTION_CHECK_CLIPBOARD -> {
+                val sourceLabel = intent.getStringExtra(EXTRA_SOURCE_LABEL).orEmpty().ifBlank { "剪贴板" }
+                if (Settings.canDrawOverlays(this)) {
+                    if (ballView == null) attachFloatingBall()
+                    scheduleClipboardAutoBubble(sourceLabel)
                 }
             }
             else -> {
@@ -136,13 +202,33 @@ class FloatingDockService : Service() {
 
     override fun onDestroy() {
         isRunning = false
+        clipboardCheckRunnable?.let { mainHandler.removeCallbacks(it) }
+        clipboardCheckRunnable = null
+        removeClipboardProbe()
+        hideDragPreview()
+        hideQuickBubble()
         hideHistoryPanel()
         detachFloatingBall()
+        app.audioPlayer.setStateListener(null)
         serviceScope.cancel()
         super.onDestroy()
     }
 
     override fun onBind(intent: Intent?): IBinder? = null
+
+    private fun bindAudioStateListener() {
+        app.audioPlayer.setStateListener { tag, _ ->
+            mainHandler.post {
+                adapter?.setPlaying(tag)
+                activeQuickBubbleSpeakBtn?.text =
+                    if (tag == QUICK_BUBBLE_SPEAK_TAG) "⏹ 停止" else "🔊 朗读"
+                activeQuickCardSpeakBtn?.text =
+                    if (tag == QUICK_BUBBLE_SPEAK_TAG) "⏹ 停止朗读" else "🔊 朗读原文"
+                activeClipSpeakBtn?.text =
+                    if (tag == CLIP_BANNER_SPEAK_TAG) "⏹ 停止" else "🔊 朗读"
+            }
+        }
+    }
 
     private fun overlayType(): Int =
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
@@ -151,6 +237,10 @@ class FloatingDockService : Service() {
             @Suppress("DEPRECATION")
             WindowManager.LayoutParams.TYPE_PHONE
         }
+
+    // -------------------------------------------------------------------------
+    // Floating Ball (Tap = History, Long-Press = Clipboard Translate, Drag = Screen Capture / Snap)
+    // -------------------------------------------------------------------------
 
     private fun attachFloatingBall() {
         if (ballView != null) return
@@ -180,8 +270,36 @@ class FloatingDockService : Service() {
         var downRawY = 0f
         var startParamX = 0
         var startParamY = 0
+        var originX = startX
+        var originY = startY
         var moved = false
+        var longPressTriggered = false
+        var dragCapturedText: String? = null
+        var dragCapturedSource: String? = null
+        var lastHitTestAt = 0L
+
         val touchSlop = (10 * dm.density).toInt()
+        val edgeMargin = (46 * dm.density).toInt()
+
+        val longPressRunnable = Runnable {
+            if (!moved) {
+                longPressTriggered = true
+                view.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
+                readClipboardViaFocusedProbe { clip ->
+                    if (clip.isNotBlank() && TextNormalizer.hasTranslatableEnglish(clip)) {
+                        showQuickBubble(clip, "剪贴板", autoTranslate = true)
+                    } else if (clip.isNotBlank()) {
+                        showQuickBubble(clip, "剪贴板", autoTranslate = true)
+                    } else {
+                        Toast.makeText(
+                            this@FloatingDockService,
+                            "剪贴板里还没有文字，复制英文后长按悬浮球即可直接翻译",
+                            Toast.LENGTH_SHORT
+                        ).show()
+                    }
+                }
+            }
+        }
 
         view.setOnTouchListener { _, event ->
             when (event.action) {
@@ -190,29 +308,92 @@ class FloatingDockService : Service() {
                     downRawY = event.rawY
                     startParamX = params.x
                     startParamY = params.y
+                    originX = params.x
+                    originY = params.y
                     moved = false
+                    longPressTriggered = false
+                    dragCapturedText = null
+                    dragCapturedSource = null
+                    lastHitTestAt = 0L
+                    mainHandler.removeCallbacks(longPressRunnable)
+                    mainHandler.postDelayed(longPressRunnable, 480L)
                     true
                 }
                 MotionEvent.ACTION_MOVE -> {
+                    if (longPressTriggered) return@setOnTouchListener true
                     val dx = (event.rawX - downRawX).toInt()
                     val dy = (event.rawY - downRawY).toInt()
-                    if (abs(dx) > touchSlop || abs(dy) > touchSlop) moved = true
+                    if (!moved && (abs(dx) > touchSlop || abs(dy) > touchSlop)) {
+                        moved = true
+                        mainHandler.removeCallbacks(longPressRunnable)
+                    }
                     if (moved) {
-                        params.x = (startParamX + dx).coerceIn(0, dm.widthPixels - view.width)
+                        params.x = (startParamX + dx).coerceIn(0, (dm.widthPixels - view.width).coerceAtLeast(0))
                         params.y = (startParamY + dy).coerceIn(
-                            (48 * dm.density).toInt(),
-                            dm.heightPixels - view.height - (48 * dm.density).toInt()
+                            (44 * dm.density).toInt(),
+                            (dm.heightPixels - view.height - (44 * dm.density).toInt()).coerceAtLeast(0)
                         )
                         runCatching { windowManager.updateViewLayout(view, params) }
+
+                        // Drag-to-capture when AccessibilityService is active and ball is pulled away from screen edge
+                        val a11y = WordDockAccessibilityService.instance
+                        if (a11y != null) {
+                            val centerX = params.x + view.width / 2
+                            val centerY = params.y + view.height / 2
+                            if (centerX in edgeMargin..(dm.widthPixels - edgeMargin)) {
+                                showDragPreview()
+                                val now = System.currentTimeMillis()
+                                if (now - lastHitTestAt >= 90L) {
+                                    lastHitTestAt = now
+                                    val hit = a11y.findEnglishTextAt(centerX, centerY)
+                                    if (hit != null) {
+                                        if (dragCapturedText == null) {
+                                            view.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
+                                        }
+                                        dragCapturedText = hit.first
+                                        dragCapturedSource = hit.second
+                                        view.setBackgroundResource(R.drawable.bg_floating_ball_active)
+                                        updateDragPreview("松手查词 · ${hit.second}", hit.first)
+                                    } else {
+                                        dragCapturedText = null
+                                        dragCapturedSource = null
+                                        view.setBackgroundResource(R.drawable.bg_floating_ball)
+                                        updateDragPreview("移到英文段落上松手即可查词", null)
+                                    }
+                                }
+                            } else {
+                                dragCapturedText = null
+                                dragCapturedSource = null
+                                view.setBackgroundResource(R.drawable.bg_floating_ball)
+                                hideDragPreview()
+                            }
+                        }
                     }
                     true
                 }
-                MotionEvent.ACTION_UP -> {
+                MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
+                    mainHandler.removeCallbacks(longPressRunnable)
+                    hideDragPreview()
+                    view.setBackgroundResource(R.drawable.bg_floating_ball)
+
+                    if (longPressTriggered) return@setOnTouchListener true
+
                     if (!moved) {
+                        hideQuickBubble()
                         showHistoryPanel()
+                    } else if (dragCapturedText != null) {
+                        // Snap floating ball back to its parked edge so drag-capture doesn't disturb user layout
+                        params.x = originX
+                        params.y = originY
+                        runCatching { windowManager.updateViewLayout(view, params) }
+                        showQuickBubble(
+                            text = dragCapturedText!!,
+                            sourceLabel = dragCapturedSource ?: "屏幕取词",
+                            autoTranslate = false
+                        )
                     } else {
                         val snapLeft = (params.x + view.width / 2) < dm.widthPixels / 2
-                        params.x = if (snapLeft) 0 else (dm.widthPixels - view.width)
+                        params.x = if (snapLeft) 0 else (dm.widthPixels - view.width).coerceAtLeast(0)
                         runCatching { windowManager.updateViewLayout(view, params) }
                         val yFrac = params.y.toFloat() / dm.heightPixels.coerceAtLeast(1)
                         app.store.updateSettings {
@@ -239,9 +420,285 @@ class FloatingDockService : Service() {
         tvBallCount = null
     }
 
+    // -------------------------------------------------------------------------
+    // Top Drag-to-Capture Live Preview Banner
+    // -------------------------------------------------------------------------
+
+    private fun showDragPreview() {
+        if (dragPreviewView != null) return
+        val dm = resources.displayMetrics
+        val params = WindowManager.LayoutParams(
+            WindowManager.LayoutParams.WRAP_CONTENT,
+            WindowManager.LayoutParams.WRAP_CONTENT,
+            overlayType(),
+            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
+                WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE or
+                WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
+            PixelFormat.TRANSLUCENT
+        ).apply {
+            gravity = Gravity.TOP or Gravity.CENTER_HORIZONTAL
+            y = (52 * dm.density).toInt()
+        }
+        val view = LayoutInflater.from(themedContext).inflate(R.layout.overlay_drag_preview, null)
+        tvDragHint = view.findViewById(R.id.tvDragHint)
+        tvDragSnippet = view.findViewById(R.id.tvDragSnippet)
+        dragPreviewView = view
+        runCatching { windowManager.addView(view, params) }
+    }
+
+    private fun updateDragPreview(hint: String, snippet: String?) {
+        tvDragHint?.text = hint
+        if (!snippet.isNullOrBlank()) {
+            tvDragSnippet?.text = snippet
+            tvDragSnippet?.visibility = View.VISIBLE
+        } else {
+            tvDragSnippet?.visibility = View.GONE
+        }
+    }
+
+    private fun hideDragPreview() {
+        dragPreviewView?.let { v ->
+            runCatching { windowManager.removeView(v) }
+        }
+        dragPreviewView = null
+        tvDragHint = null
+        tvDragSnippet = null
+    }
+
+    // -------------------------------------------------------------------------
+    // Inline Floating Quick Pill & Result Card (over X / WeChat / Chrome / Kindle)
+    // -------------------------------------------------------------------------
+
+    private fun showQuickBubble(text: String, sourceLabel: String, autoTranslate: Boolean) {
+        val cleanText = TextNormalizer.normalize(text)
+        if (cleanText.isBlank()) return
+
+        hideHistoryPanel()
+        hideQuickBubble()
+        bindAudioStateListener()
+
+        val dm = resources.displayMetrics
+        val params = WindowManager.LayoutParams(
+            WindowManager.LayoutParams.WRAP_CONTENT,
+            WindowManager.LayoutParams.WRAP_CONTENT,
+            overlayType(),
+            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
+                WindowManager.LayoutParams.FLAG_WATCH_OUTSIDE_TOUCH or
+                WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
+            PixelFormat.TRANSLUCENT
+        ).apply {
+            gravity = Gravity.TOP or Gravity.CENTER_HORIZONTAL
+            y = (dm.heightPixels * 0.12f).toInt()
+        }
+
+        val view = LayoutInflater.from(themedContext).inflate(R.layout.overlay_quick_bubble, null)
+        val pillContainer = view.findViewById<View>(R.id.quickPillContainer)
+        val cardContainer = view.findViewById<View>(R.id.quickCardContainer)
+        val btnBubbleTranslate = view.findViewById<TextView>(R.id.btnBubbleTranslate)
+        val btnBubbleSpeak = view.findViewById<TextView>(R.id.btnBubbleSpeak)
+        val btnBubbleDismiss = view.findViewById<TextView>(R.id.btnBubbleDismiss)
+
+        val tvQuickSource = view.findViewById<TextView>(R.id.tvQuickSource)
+        val tvQuickBadge = view.findViewById<TextView>(R.id.tvQuickBadge)
+        val btnQuickCardClose = view.findViewById<ImageButton>(R.id.btnQuickCardClose)
+        val quickProgress = view.findViewById<ProgressBar>(R.id.quickProgress)
+        val tvQuickTranslation = view.findViewById<TextView>(R.id.tvQuickTranslation)
+        val tvQuickOriginal = view.findViewById<TextView>(R.id.tvQuickOriginal)
+        val btnQuickHistory = view.findViewById<TextView>(R.id.btnQuickHistory)
+        val btnQuickCopy = view.findViewById<TextView>(R.id.btnQuickCopy)
+        val btnQuickSpeak = view.findViewById<TextView>(R.id.btnQuickSpeak)
+
+        activeQuickBubbleSpeakBtn = btnBubbleSpeak
+        activeQuickCardSpeakBtn = btnQuickSpeak
+        var currentTranslation = ""
+
+        view.setOnTouchListener { _, event ->
+            if (event.action == MotionEvent.ACTION_OUTSIDE) {
+                hideQuickBubble()
+                true
+            } else {
+                false
+            }
+        }
+
+        fun cancelAutoHide() {
+            quickBubbleAutoHideRunnable?.let { mainHandler.removeCallbacks(it) }
+            quickBubbleAutoHideRunnable = null
+        }
+
+        fun expandAndTranslate() {
+            cancelAutoHide()
+            pillContainer.visibility = View.GONE
+            cardContainer.visibility = View.VISIBLE
+            tvQuickSource.text = sourceLabel
+            tvQuickOriginal.text = cleanText
+            tvQuickBadge.text = "翻译中…"
+            tvQuickTranslation.text = "正在翻译并收入词坞…"
+            quickProgress.visibility = View.VISIBLE
+            btnQuickCopy.visibility = View.GONE
+
+            quickTranslateJob?.cancel()
+            quickTranslateJob = serviceScope.launch {
+                val (entry, duplicate) = app.captureAndTranslate(
+                    cleanText,
+                    WordSource(app = "overlay", label = sourceLabel)
+                )
+                quickProgress.visibility = View.GONE
+                if (entry.status == WordEntry.STATUS_DONE) {
+                    currentTranslation = entry.translation
+                    tvQuickBadge.text = if (duplicate) "已在词坞" else "已存入"
+                    tvQuickTranslation.text = entry.translation
+                    btnQuickCopy.visibility = View.VISIBLE
+                } else {
+                    tvQuickBadge.text = "翻译失败"
+                    tvQuickTranslation.text = entry.error.ifBlank { "翻译失败，请稍后重试" }
+                    btnQuickCopy.visibility = View.GONE
+                }
+            }
+        }
+
+        btnBubbleTranslate.setOnClickListener { expandAndTranslate() }
+        btnBubbleDismiss.setOnClickListener { hideQuickBubble() }
+        btnQuickCardClose.setOnClickListener { hideQuickBubble() }
+
+        val speakClick = View.OnClickListener {
+            cancelAutoHide()
+            serviceScope.launch {
+                app.speakText(QUICK_BUBBLE_SPEAK_TAG, cleanText) { msg ->
+                    Toast.makeText(this@FloatingDockService, msg, Toast.LENGTH_SHORT).show()
+                }
+            }
+        }
+        btnBubbleSpeak.setOnClickListener(speakClick)
+        btnQuickSpeak.setOnClickListener(speakClick)
+
+        btnQuickCopy.setOnClickListener {
+            if (currentTranslation.isNotBlank()) {
+                copyToClipboard(currentTranslation)
+                Toast.makeText(this, "已复制译文", Toast.LENGTH_SHORT).show()
+            }
+        }
+
+        btnQuickHistory.setOnClickListener {
+            hideQuickBubble()
+            showHistoryPanel()
+        }
+
+        quickBubbleView = view
+        runCatching { windowManager.addView(view, params) }
+
+        if (autoTranslate) {
+            expandAndTranslate()
+        } else {
+            val hideRunnable = Runnable { hideQuickBubble() }
+            quickBubbleAutoHideRunnable = hideRunnable
+            mainHandler.postDelayed(hideRunnable, 10_000L)
+        }
+    }
+
+    private fun hideQuickBubble() {
+        quickBubbleAutoHideRunnable?.let { mainHandler.removeCallbacks(it) }
+        quickBubbleAutoHideRunnable = null
+        quickTranslateJob?.cancel()
+        quickTranslateJob = null
+        activeQuickBubbleSpeakBtn = null
+        activeQuickCardSpeakBtn = null
+        if (app.audioPlayer.isPlaying(QUICK_BUBBLE_SPEAK_TAG)) {
+            app.audioPlayer.stop()
+        }
+        quickBubbleView?.let { v ->
+            runCatching { windowManager.removeView(v) }
+        }
+        quickBubbleView = null
+    }
+
+    // -------------------------------------------------------------------------
+    // Android 10-15 Focused Clipboard Probe (for "Copy / 复制" in X & WeChat + Long-Press)
+    // -------------------------------------------------------------------------
+
+    private fun scheduleClipboardAutoBubble(sourceLabel: String) {
+        clipboardCheckRunnable?.let { mainHandler.removeCallbacks(it) }
+        val runnable = Runnable {
+            readClipboardViaFocusedProbe { clip ->
+                if (clip.isBlank() || clip.length > 2000) return@readClipboardViaFocusedProbe
+                if (!TextNormalizer.hasTranslatableEnglish(clip)) return@readClipboardViaFocusedProbe
+                if (clip == lastAutoPoppedClipboard) return@readClipboardViaFocusedProbe
+                lastAutoPoppedClipboard = clip
+                showQuickBubble(clip, sourceLabel, autoTranslate = false)
+            }
+        }
+        clipboardCheckRunnable = runnable
+        // Wait briefly so X/WeChat finishes committing the copied text to ClipboardManager
+        mainHandler.postDelayed(runnable, 220L)
+    }
+
+    private fun readClipboardViaFocusedProbe(onResult: (String) -> Unit) {
+        if (panelView != null) {
+            onResult(readClipboardText())
+            return
+        }
+        removeClipboardProbe()
+        var finished = false
+        var timeoutRunnable: Runnable? = null
+
+        fun finishRead() {
+            if (finished) return
+            finished = true
+            timeoutRunnable?.let { mainHandler.removeCallbacks(it) }
+            val text = readClipboardText()
+            removeClipboardProbe()
+            onResult(text)
+        }
+
+        val probe = object : View(themedContext) {
+            override fun onWindowFocusChanged(hasWindowFocus: Boolean) {
+                super.onWindowFocusChanged(hasWindowFocus)
+                if (hasWindowFocus) {
+                    post { finishRead() }
+                }
+            }
+        }
+
+        val params = WindowManager.LayoutParams(
+            1,
+            1,
+            overlayType(),
+            WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL or
+                WindowManager.LayoutParams.FLAG_WATCH_OUTSIDE_TOUCH,
+            PixelFormat.TRANSLUCENT
+        ).apply {
+            gravity = Gravity.TOP or Gravity.START
+            x = 0
+            y = 0
+        }
+
+        clipboardProbeView = probe
+        val added = runCatching { windowManager.addView(probe, params) }.isSuccess
+        if (!added) {
+            clipboardProbeView = null
+            onResult(readClipboardText())
+            return
+        }
+
+        timeoutRunnable = Runnable { finishRead() }
+        mainHandler.postDelayed(timeoutRunnable!!, 260L)
+    }
+
+    private fun removeClipboardProbe() {
+        clipboardProbeView?.let { v ->
+            runCatching { windowManager.removeView(v) }
+        }
+        clipboardProbeView = null
+    }
+
+    // -------------------------------------------------------------------------
+    // History Overlay Panel (with auto-detected clipboard English banner)
+    // -------------------------------------------------------------------------
+
     private fun showHistoryPanel() {
         if (panelView != null) return
         ballView?.visibility = View.GONE
+        bindAudioStateListener()
 
         val params = WindowManager.LayoutParams(
             WindowManager.LayoutParams.MATCH_PARENT,
@@ -259,6 +716,11 @@ class FloatingDockService : Service() {
         val scrim = view.findViewById<View>(R.id.overlayScrim)
         val btnClose = view.findViewById<ImageButton>(R.id.btnCloseOverlay)
         val btnSettings = view.findViewById<ImageButton>(R.id.btnOpenSettings)
+        val clipboardBanner = view.findViewById<View>(R.id.clipboardBanner)
+        val tvClipboardPreview = view.findViewById<TextView>(R.id.tvClipboardPreview)
+        val btnClipTranslate = view.findViewById<TextView>(R.id.btnClipTranslate)
+        val btnClipSpeak = view.findViewById<TextView>(R.id.btnClipSpeak)
+        val btnClipDismiss = view.findViewById<TextView>(R.id.btnClipDismiss)
         val btnPasteTranslate = view.findViewById<TextView>(R.id.btnPasteTranslate)
         val etQuickInput = view.findViewById<EditText>(R.id.etQuickInput)
         val btnQuickSend = view.findViewById<TextView>(R.id.btnQuickSend)
@@ -266,6 +728,8 @@ class FloatingDockService : Service() {
         val chipAll = view.findViewById<TextView>(R.id.chipAll)
         val chipStarred = view.findViewById<TextView>(R.id.chipStarred)
         val rvEntries = view.findViewById<RecyclerView>(R.id.rvEntries)
+
+        activeClipSpeakBtn = btnClipSpeak
 
         val entriesAdapter = EntriesAdapter(
             onSpeak = { entry ->
@@ -292,10 +756,6 @@ class FloatingDockService : Service() {
         adapter = entriesAdapter
         rvEntries.layoutManager = LinearLayoutManager(themedContext)
         rvEntries.adapter = entriesAdapter
-
-        app.audioPlayer.setStateListener { tag, _ ->
-            serviceScope.launch { entriesAdapter.setPlaying(tag) }
-        }
 
         scrim.setOnClickListener { hideHistoryPanel() }
         btnClose.setOnClickListener { hideHistoryPanel() }
@@ -325,6 +785,8 @@ class FloatingDockService : Service() {
                 Toast.makeText(this, "剪贴板里没有可翻译的文字", Toast.LENGTH_SHORT).show()
                 return@setOnClickListener
             }
+            clipboardBanner.visibility = View.GONE
+            dismissedBannerClipboard = clipText
             serviceScope.launch {
                 Toast.makeText(this@FloatingDockService, "正在翻译剪贴板内容…", Toast.LENGTH_SHORT).show()
                 app.captureAndTranslate(clipText, WordSource(app = "clipboard", label = "剪贴板"))
@@ -365,9 +827,45 @@ class FloatingDockService : Service() {
         panelView = view
         runCatching { windowManager.addView(view, params) }
         refreshPanelList(app.store.getEntries())
+
+        // Once the focusable history panel attaches, automatically peek clipboard for newly copied English
+        view.postDelayed({
+            if (panelView !== view) return@postDelayed
+            val clip = readClipboardText()
+            if (clip.isNotBlank() &&
+                clip.length <= 2000 &&
+                TextNormalizer.hasTranslatableEnglish(clip) &&
+                clip != dismissedBannerClipboard
+            ) {
+                tvClipboardPreview.text = clip
+                clipboardBanner.visibility = View.VISIBLE
+                btnClipDismiss.setOnClickListener {
+                    dismissedBannerClipboard = clip
+                    clipboardBanner.visibility = View.GONE
+                }
+                btnClipTranslate.setOnClickListener {
+                    dismissedBannerClipboard = clip
+                    clipboardBanner.visibility = View.GONE
+                    serviceScope.launch {
+                        app.captureAndTranslate(clip, WordSource(app = "clipboard", label = "剪贴板"))
+                    }
+                }
+                btnClipSpeak.setOnClickListener {
+                    serviceScope.launch {
+                        app.speakText(CLIP_BANNER_SPEAK_TAG, clip) { msg ->
+                            Toast.makeText(this@FloatingDockService, msg, Toast.LENGTH_SHORT).show()
+                        }
+                    }
+                }
+            }
+        }, 140L)
     }
 
     private fun hideHistoryPanel() {
+        if (app.audioPlayer.isPlaying(CLIP_BANNER_SPEAK_TAG)) {
+            app.audioPlayer.stop()
+        }
+        activeClipSpeakBtn = null
         panelView?.let { v ->
             runCatching { windowManager.removeView(v) }
         }
@@ -420,7 +918,7 @@ class FloatingDockService : Service() {
                 "词坞悬浮球服务",
                 NotificationManager.IMPORTANCE_LOW
             ).apply {
-                description = "保持词坞悬浮球常驻，随时查看历史翻译与划词查词"
+                description = "保持词坞悬浮球常驻，支持拖动取词、自动浮框与历史词本"
                 setShowBadge(false)
             }
             nm.createNotificationChannel(ch)
@@ -443,7 +941,7 @@ class FloatingDockService : Service() {
         return NotificationCompat.Builder(this, CHANNEL_ID)
             .setSmallIcon(R.drawable.ic_worddock_notif)
             .setContentTitle("词坞 WordDock 运行中")
-            .setContentText("点击屏幕边缘悬浮球查看历史翻译，选中文字可点「词坞翻译 / 词坞朗读」")
+            .setContentText("点击悬浮球看历史 · 拖动到英文上松手查词 · 长按翻译剪贴板")
             .setOngoing(true)
             .setContentIntent(openIntent)
             .addAction(0, "关闭悬浮球", stopIntent)
