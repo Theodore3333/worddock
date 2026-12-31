@@ -86,6 +86,8 @@ async function main() {
     /^\/\.playwright-browsers($|\/)/,
     /^\/\.electron-cache($|\/)/,
     /^\/docs($|\/)/,
+    /^\/android($|\/)/,
+    /^\/\.github($|\/)/,
     /^\/test($|\/)/,
     /^\/scripts($|\/)/,
     /^\/dist($|\/)/,
