@@ -1,7 +1,7 @@
 'use strict';
 
 const { ENGINE_LABELS } = require('./constants');
-const { normalizeText } = require('./text');
+const { normalizeText, detectTranslationDirection } = require('./text');
 
 const MYMEMORY_ENDPOINT = 'https://api.mymemory.translated.net/get';
 const FREE_CHUNK_CHARS = 420;
@@ -14,6 +14,13 @@ const SYSTEM_PROMPT = [
   '如果输入是一个单词或固定短语，给出最常用的中文释义（可标注词性），多个义项用「；」分隔。',
   '如果是句子或段落，忠实、通顺地翻译，保留原有的换行与段落结构。',
   '只输出译文本身，不要解释、不要加引号、不要复述原文。如果输入已经是中文，原样返回。'
+].join('\n');
+
+const ZH_TO_EN_SYSTEM_PROMPT = [
+  '你是「词坞」的翻译引擎。把用户提供的中文翻译成自然、地道的英文。',
+  '如果输入是一个中文词或短语，给出最常用、自然的英文表达（多个常用表达可用「 / 」分隔）。',
+  '如果是句子或段落，忠实、地道地翻译成流畅英文，保留原有的换行与段落结构。',
+  '只输出英文译文本身，不要解释、不要加引号、不要复述中文原文。'
 ].join('\n');
 
 class TranslationError extends Error {
@@ -122,7 +129,7 @@ function splitSentences(text) {
   } catch {
     /* fall through to the regex splitter */
   }
-  const matches = text.match(/[^.!?;:]+[.!?;:]+["')\]]*\s*|[^.!?;:]+$/g);
+  const matches = text.match(/[^.!?;:。！？；：]+[.!?;:。！？；：]+["')\]”’】）]*\s*|[^.!?;:。！？；：]+$/g);
   return matches && matches.length > 0 ? matches : [text];
 }
 
@@ -290,14 +297,15 @@ class Translator {
   }
 
   /**
-   * @param {{text:string, engine:string, settings:object, timeoutMs?:number}} options
+   * @param {{text:string, engine:string, settings:object, timeoutMs?:number, direction?:string}} options
    * @returns {Promise<string>}
    */
-  async translate({ text, engine, settings, timeoutMs = DEFAULT_DEADLINE_MS }) {
+  async translate({ text, engine, settings, timeoutMs = DEFAULT_DEADLINE_MS, direction }) {
     const normalized = normalizeText(text);
     if (!normalized) {
       throw new TranslationError('没有可翻译的内容', 'empty');
     }
+    const resolvedDirection = direction || detectTranslationDirection(normalized);
     const safeEngine = this.queues.has(engine) ? engine : 'free';
     const queue = this._queueFor(safeEngine);
     const deadline = Date.now() + timeoutMs;
@@ -308,9 +316,9 @@ class Translator {
       }
       try {
         if (safeEngine === 'free') {
-          return await this._translateFree(normalized, settings, deadline);
+          return await this._translateFree(normalized, settings, deadline, resolvedDirection);
         }
-        return await this._translateAi(normalized, safeEngine, settings, deadline);
+        return await this._translateAi(normalized, safeEngine, settings, deadline, resolvedDirection);
       } catch (error) {
         if (error instanceof TranslationError) throw error;
         if (isNetworkError(error)) {
@@ -321,7 +329,7 @@ class Translator {
     });
   }
 
-  async _translateFree(text, settings, deadline) {
+  async _translateFree(text, settings, deadline, direction = 'en-to-zh') {
     const paragraphs = text.split('\n');
     const translatedParagraphs = [];
 
@@ -336,7 +344,8 @@ class Translator {
         const translated = await this._requestMyMemory(
           chunks[index],
           settings && settings.mymemoryEmail,
-          deadline
+          deadline,
+          direction
         );
         translatedChunks.push(translated);
         if (index < chunks.length - 1) await sleep(120);
@@ -347,10 +356,10 @@ class Translator {
     return translatedParagraphs.join('\n').trim();
   }
 
-  async _requestMyMemory(chunk, email, deadline) {
+  async _requestMyMemory(chunk, email, deadline, direction = 'en-to-zh') {
     const url = new URL(MYMEMORY_ENDPOINT);
     url.searchParams.set('q', chunk);
-    url.searchParams.set('langpair', 'en|zh-CN');
+    url.searchParams.set('langpair', direction === 'zh-to-en' ? 'zh-CN|en' : 'en|zh-CN');
     if (email) url.searchParams.set('de', email);
 
     let lastError = null;
@@ -443,7 +452,7 @@ class Translator {
     throw lastError || new TranslationError('免费翻译暂时不可用，请稍后重试');
   }
 
-  async _requestAi(text, engine, settings, deadline) {
+  async _requestAi(text, engine, settings, deadline, direction = 'en-to-zh') {
     const label = ENGINE_LABELS[engine] || 'AI';
     const config =
       settings && settings.providers && settings.providers[engine]
@@ -490,10 +499,12 @@ class Translator {
     };
     if (apiKey) headers.Authorization = `Bearer ${apiKey}`;
 
+    const systemPrompt =
+      direction === 'zh-to-en' ? ZH_TO_EN_SYSTEM_PROMPT : SYSTEM_PROMPT;
     const body = JSON.stringify({
       model,
       messages: [
-        { role: 'system', content: SYSTEM_PROMPT },
+        { role: 'system', content: systemPrompt },
         { role: 'user', content: text }
       ],
       stream: false
@@ -572,8 +583,8 @@ class Translator {
     throw lastError || new TranslationError('AI 翻译暂时不可用，请稍后重试。');
   }
 
-  async _translateAi(text, engine, settings, deadline) {
-    return this._requestAi(text, engine, settings, deadline);
+  async _translateAi(text, engine, settings, deadline, direction = 'en-to-zh') {
+    return this._requestAi(text, engine, settings, deadline, direction);
   }
 }
 
@@ -588,5 +599,6 @@ module.exports = {
   extractAssistantContent,
   cleanModelOutput,
   SYSTEM_PROMPT,
+  ZH_TO_EN_SYSTEM_PROMPT,
   FREE_CHUNK_CHARS
 };

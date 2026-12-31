@@ -9,7 +9,11 @@ import android.net.Uri
 import android.os.Build
 import android.os.Bundle
 import android.provider.Settings
+import android.text.Editable
+import android.text.TextWatcher
 import android.view.View
+import android.view.inputmethod.EditorInfo
+import android.widget.EditText
 import android.widget.ImageButton
 import android.widget.TextView
 import android.widget.Toast
@@ -20,6 +24,8 @@ import androidx.recyclerview.widget.LinearLayoutManager
 import androidx.recyclerview.widget.RecyclerView
 import com.worddock.android.R
 import com.worddock.android.WordDockApp
+import com.worddock.android.data.TextNormalizer
+import com.worddock.android.model.WordEntry
 import com.worddock.android.model.WordSource
 import com.worddock.android.overlay.FloatingDockService
 import com.worddock.android.overlay.WordDockAccessibilityService
@@ -44,8 +50,12 @@ class MainActivity : AppCompatActivity() {
     private lateinit var btnEnableA11y: TextView
     private lateinit var tvHistoryCount: TextView
     private lateinit var tvEmpty: TextView
+    private lateinit var etMainSearch: EditText
+    private lateinit var etMainQuickInput: EditText
+    private lateinit var btnMainQuickSend: TextView
     private lateinit var rvEntries: RecyclerView
     private lateinit var adapter: EntriesAdapter
+    private var mainSearchQuery = ""
 
     private val notifPermissionLauncher = registerForActivityResult(
         ActivityResultContracts.RequestPermission()
@@ -66,13 +76,25 @@ class MainActivity : AppCompatActivity() {
         btnEnableA11y = findViewById(R.id.btnEnableA11y)
         tvHistoryCount = findViewById(R.id.tvHistoryCount)
         tvEmpty = findViewById(R.id.tvMainEmpty)
+        etMainSearch = findViewById(R.id.etMainSearch)
+        etMainQuickInput = findViewById(R.id.etMainQuickInput)
+        btnMainQuickSend = findViewById(R.id.btnMainQuickSend)
         val btnSettings = findViewById<ImageButton>(R.id.btnMainSettings)
         rvEntries = findViewById(R.id.rvMainEntries)
 
         adapter = EntriesAdapter(
             onSpeak = { entry ->
+                val speakText = TextNormalizer.speakableEnglishFor(
+                    entry.text,
+                    entry.translation,
+                    entry.status == WordEntry.STATUS_DONE
+                )
+                if (speakText == null) {
+                    Toast.makeText(this@MainActivity, "英文译文生成后即可朗读", Toast.LENGTH_SHORT).show()
+                    return@EntriesAdapter
+                }
                 scope.launch {
-                    app.speakText(entry.id, entry.text) { msg ->
+                    app.speakText(entry.id, speakText) { msg ->
                         Toast.makeText(this@MainActivity, msg, Toast.LENGTH_SHORT).show()
                     }
                 }
@@ -82,7 +104,8 @@ class MainActivity : AppCompatActivity() {
                 app.clipboardAutoTrigger.markHandled(entry.translation)
                 val cm = getSystemService(CLIPBOARD_SERVICE) as ClipboardManager
                 cm.setPrimaryClip(ClipData.newPlainText("WordDock", entry.translation))
-                Toast.makeText(this, "已复制译文", Toast.LENGTH_SHORT).show()
+                val msg = if (TextNormalizer.isChineseToEnglish(entry.text)) "已复制英文" else "已复制译文"
+                Toast.makeText(this, msg, Toast.LENGTH_SHORT).show()
             },
             onRetry = { entry ->
                 app.retryEntryAsync(entry.id)
@@ -135,11 +158,57 @@ class MainActivity : AppCompatActivity() {
             }
         }
 
+        fun submitMainQuickInput() {
+            val raw = TextNormalizer.normalize(etMainQuickInput.text)
+            if (raw.isEmpty() || (!TextNormalizer.hasChinese(raw) && !TextNormalizer.hasTranslatableEnglish(raw))) {
+                Toast.makeText(this, "请输入要翻译的中文或英文", Toast.LENGTH_SHORT).show()
+                return
+            }
+            etMainQuickInput.setText("")
+            val label = if (TextNormalizer.isChineseToEnglish(raw)) "中译英" else "手动查词"
+            if (mainSearchQuery.isNotEmpty()) {
+                mainSearchQuery = ""
+                etMainSearch.setText("")
+            }
+            scope.launch {
+                app.captureAndTranslate(raw, WordSource(app = "manual", label = label))
+                rvEntries.scrollToPosition(0)
+            }
+        }
+
+        etMainSearch.addTextChangedListener(object : TextWatcher {
+            override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) {}
+            override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) {
+                mainSearchQuery = s?.toString().orEmpty()
+                renderMainList(app.store.getEntries())
+            }
+            override fun afterTextChanged(s: Editable?) {}
+        })
+
+        etMainQuickInput.addTextChangedListener(object : TextWatcher {
+            override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) {}
+            override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) {
+                val clean = TextNormalizer.normalize(s)
+                btnMainQuickSend.text =
+                    if (clean.isEmpty() || TextNormalizer.isChineseToEnglish(clean)) "译英文" else "译中文"
+            }
+            override fun afterTextChanged(s: Editable?) {}
+        })
+
+        etMainQuickInput.setOnEditorActionListener { _, actionId, _ ->
+            if (actionId == EditorInfo.IME_ACTION_SEND || actionId == EditorInfo.IME_ACTION_DONE) {
+                submitMainQuickInput()
+                true
+            } else {
+                false
+            }
+        }
+
+        btnMainQuickSend.setOnClickListener { submitMainQuickInput() }
+
         scope.launch {
             app.store.entriesFlow.collectLatest { entries ->
-                tvHistoryCount.text = "共 ${entries.size} 条历史记录"
-                tvEmpty.visibility = if (entries.isEmpty()) View.VISIBLE else View.GONE
-                adapter.submit(entries, app.audioPlayer.currentTag)
+                renderMainList(entries)
             }
         }
 
@@ -176,6 +245,24 @@ class MainActivity : AppCompatActivity() {
     override fun onDestroy() {
         scope.cancel()
         super.onDestroy()
+    }
+
+    private fun renderMainList(entries: List<WordEntry>) {
+        val q = mainSearchQuery.trim().lowercase()
+        val filtered = if (q.isEmpty()) {
+            entries
+        } else {
+            entries.filter { entry ->
+                "${entry.text}\n${entry.translation}\n${entry.source.label}".lowercase().contains(q)
+            }
+        }
+        tvHistoryCount.text = if (q.isEmpty()) {
+            "共 ${entries.size} 条历史记录"
+        } else {
+            "找到 ${filtered.size} 条记录（共 ${entries.size} 条）"
+        }
+        tvEmpty.visibility = if (filtered.isEmpty()) View.VISIBLE else View.GONE
+        adapter.submit(filtered, app.audioPlayer.currentTag)
     }
 
     private fun refreshStatusCards() {

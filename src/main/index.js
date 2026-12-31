@@ -30,7 +30,13 @@ const { Store } = require('./store');
 const { Translator } = require('./translator');
 const { TtsService, TtsError } = require('./tts');
 const { startBridge, HttpError } = require('./bridge');
-const { normalizeText, hasTranslatableEnglish, sanitizeSource } = require('./text');
+const {
+  normalizeText,
+  hasTranslatableEnglish,
+  hasChinese,
+  isChineseToEnglish,
+  sanitizeSource
+} = require('./text');
 const { computeDockBounds, clampDockWidth } = require('./dock');
 
 const APP_DISPLAY_NAME = APP_NAME;
@@ -901,7 +907,12 @@ async function handleCapture(payload) {
   if (text.length > MAX_TEXT_LENGTH) {
     throw new HttpError(413, `选中的文字超过 ${MAX_TEXT_LENGTH} 个字符，请分段翻译`);
   }
-  if (!hasTranslatableEnglish(text)) {
+  const allowChinese = Boolean(payload && payload.allowChinese);
+  if (allowChinese) {
+    if (!hasTranslatableEnglish(text) && !hasChinese(text)) {
+      throw new HttpError(400, '请输入要翻译的中文或英文');
+    }
+  } else if (!hasTranslatableEnglish(text)) {
     throw new HttpError(400, '请选择包含英文的文字');
   }
 
@@ -1079,6 +1090,16 @@ function setupIpc() {
   ipcMain.handle('entries:retry', (_event, id) => {
     const entry = retryEntry(id);
     return { entry };
+  });
+
+  ipcMain.handle('entries:translateManual', async (_event, rawText) => {
+    const text = normalizeText(typeof rawText === 'string' ? rawText : '');
+    const label = isChineseToEnglish(text) ? '中译英' : '手动查词';
+    return handleCapture({
+      text,
+      allowChinese: true,
+      source: { title: label, url: '' }
+    });
   });
 
   ipcMain.handle('settings:update', (_event, patch) => {

@@ -1,7 +1,7 @@
 'use strict';
 
 /**
- * Normalize text captured from a browser selection.
+ * Normalize text captured from a browser selection or manual input.
  * Keeps paragraph breaks but collapses noisy whitespace and strips
  * invisible characters that often leak in from rendered articles.
  */
@@ -23,6 +23,24 @@ function normalizeText(value) {
 function hasTranslatableEnglish(text) {
   if (!text) return false;
   return /[A-Za-z]{2,}/.test(text);
+}
+
+function hasChinese(text) {
+  if (!text) return false;
+  return /[\u4e00-\u9fff]/.test(text);
+}
+
+function isChineseToEnglish(text) {
+  if (!text) return false;
+  const zhMatches = text.match(/[\u4e00-\u9fff]/g);
+  if (!zhMatches || zhMatches.length === 0) return false;
+  const enMatches = text.match(/[A-Za-z]/g);
+  const enCount = enMatches ? enMatches.length : 0;
+  return zhMatches.length * 3 >= enCount;
+}
+
+function detectTranslationDirection(text) {
+  return isChineseToEnglish(text) ? 'zh-to-en' : 'en-to-zh';
 }
 
 function isSingleWord(text) {
@@ -73,6 +91,9 @@ function sanitizeSource(source) {
 module.exports = {
   normalizeText,
   hasTranslatableEnglish,
+  hasChinese,
+  isChineseToEnglish,
+  detectTranslationDirection,
   isSingleWord,
   domainFromUrl,
   sanitizeSource

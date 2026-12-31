@@ -1253,6 +1253,60 @@
         color: var(--green);
       }
 
+      .dock-quick-form {
+        display: flex;
+        align-items: center;
+        gap: 6px;
+        margin-top: 8px;
+      }
+
+      .dock-quick-input {
+        flex: 1;
+        min-width: 0;
+        height: 34px;
+        padding: 0 10px;
+        border: 1px solid rgba(30, 43, 36, 0.1);
+        border-radius: 9px;
+        background: rgba(255, 252, 246, 0.9);
+        color: var(--ink);
+        font-size: 12px;
+        outline: none;
+      }
+
+      .dock-quick-input:focus {
+        border-color: rgba(47, 107, 82, 0.42);
+        background: var(--surface);
+      }
+
+      .dock-quick-btn {
+        flex: 0 0 auto;
+        height: 34px;
+        padding: 0 11px;
+        border: 0;
+        border-radius: 9px;
+        background: var(--green);
+        color: #f8f2e5;
+        font-size: 11.5px;
+        font-weight: 600;
+        white-space: nowrap;
+      }
+
+      .dock-quick-btn:hover:not(:disabled) {
+        background: var(--green-mid);
+      }
+
+      .entry.is-zh-to-en .entry-text {
+        font-family: var(--font-sans);
+        font-size: 14px;
+        font-weight: 600;
+      }
+
+      .entry.is-zh-to-en .entry-translation {
+        color: var(--ink);
+        font-family: var(--font-serif);
+        font-size: 14.5px;
+      }
+
       .highlights-grid {
         display: grid;
         grid-template-columns: repeat(4, minmax(0, 1fr));
@@ -1922,11 +1976,12 @@
               for (const g of groups) {
                 listHtml += '<div class="day-heading">' + esc(g.day) + '</div>';
                 for (const entry of g.items) {
-                  const isWord = !/\s/.test(entry.text.trim()) && entry.text.length <= 28;
+                  const isZhToEn = /[\u4e00-\u9fff]/.test(entry.text) && ((entry.text.match(/[\u4e00-\u9fff]/g) || []).length * 3 >= (entry.text.match(/[A-Za-z]/g) || []).length);
+                  const isWord = !isZhToEn && !/\s/.test(entry.text.trim()) && entry.text.length <= 28;
                   const isSpeaking = state.speakingKey === entry.id;
                   const isConfirm = state.deleteConfirmId === entry.id;
                   listHtml +=
-                    '<article class="entry' + (isWord ? ' is-word' : '') + (state.freshId === entry.id ? ' is-new' : '') + '" data-id="' + entry.id + '">' +
+                    '<article class="entry' + (isZhToEn ? ' is-zh-to-en' : '') + (isWord ? ' is-word' : '') + (state.freshId === entry.id ? ' is-new' : '') + '" data-id="' + entry.id + '">' +
                     '<div class="entry-head">' +
                     '<p class="entry-text">' + esc(entry.text) + '</p>' +
                     '<button type="button" class="mini-btn' + (entry.starred ? ' is-on' : '') + '" data-entry="star" title="收藏">' + icon('star', 15) + '</button>' +
@@ -1935,18 +1990,25 @@
                     '<div class="entry-foot">' +
                     '<span>' + esc(entry.domain) + ' · ' + esc(entry.time) + '</span>' +
                     '<div class="entry-actions">' +
-                    '<button type="button" class="mini-btn' + (isSpeaking ? ' is-speaking' : '') + '" data-entry="speak" title="' + (isSpeaking ? '停止朗读' : '朗读原文') + '">' + icon(isSpeaking ? 'stop' : 'volume', isSpeaking ? 13 : 15) + '</button>' +
-                    '<button type="button" class="mini-btn" data-entry="copy" title="复制译文">' + icon('copy', 15) + '</button>' +
+                    '<button type="button" class="mini-btn' + (isSpeaking ? ' is-speaking' : '') + '" data-entry="speak" title="' + (isSpeaking ? '停止朗读' : isZhToEn ? '朗读英文' : '朗读原文') + '">' + icon(isSpeaking ? 'stop' : 'volume', isSpeaking ? 13 : 15) + '</button>' +
+                    '<button type="button" class="mini-btn" data-entry="copy" title="' + (isZhToEn ? '复制英文' : '复制译文') + '">' + icon('copy', 15) + '</button>' +
                     '<button type="button" class="mini-btn' + (isConfirm ? ' is-confirm' : '') + '" data-entry="delete" title="删除">' + (isConfirm ? '确认删除' : icon('trash', 15)) + '</button>' +
                     '</div></div></article>';
                 }
               }
             }
 
+            const prevQuickInput = document.getElementById('dockQuickInput');
+            const quickDraft = prevQuickInput ? prevQuickInput.value : '';
+            const quickIsEn = quickDraft.trim() && !/[\u4e00-\u9fff]/.test(quickDraft);
             dockBody.innerHTML =
               '<div class="dock-toolbar">' +
               '<div class="search-wrap"><span class="search-icon">' + icon('search', 14) + '</span>' +
-              '<input id="dockSearch" class="search-input" type="search" placeholder="搜索英文、译文或来源" value="' + esc(state.query) + '" /></div>' +
+              '<input id="dockSearch" class="search-input" type="search" placeholder="搜索英文、中文或译文" value="' + esc(state.query) + '" /></div>' +
+              '<form id="dockQuickForm" class="dock-quick-form" autocomplete="off">' +
+              '<input id="dockQuickInput" class="dock-quick-input" type="text" placeholder="输入中文译成英文（也支持英文译中文）" value="' + esc(quickDraft) + '" />' +
+              '<button type="submit" id="dockQuickBtn" class="dock-quick-btn">' + (quickIsEn ? '译中文' : '译英文') + '</button>' +
+              '</form>' +
               '<div class="toolbar-row">' +
               '<div class="chips">' +
               '<button type="button" class="chip' + (state.filter === 'all' ? ' is-active' : '') + '" data-filter="all">全部 ' + state.entries.length + '</button>' +
@@ -2117,10 +2179,13 @@
             entry.starred = !entry.starred;
             renderDock();
           } else if (act === 'speak') {
-            playDemoSpeech(entry.id, entry.text, entry.key);
+            const isZh = /[\u4e00-\u9fff]/.test(entry.text);
+            const speakText = isZh && entry.translation && !entry.translation.startsWith('正在翻译') ? entry.translation : entry.text;
+            playDemoSpeech(entry.id, speakText, isZh ? null : entry.key);
           } else if (act === 'copy') {
+            const isZh = /[\u4e00-\u9fff]/.test(entry.text);
             navigator.clipboard?.writeText(entry.translation).catch(() => {});
-            showToast('已复制译文');
+            showToast(isZh ? '已复制英文' : '已复制译文');
           } else if (act === 'delete') {
             if (state.deleteConfirmId === id) {
               if (state.speakingKey === id) stopAudio();
@@ -2146,10 +2211,59 @@
             renderDock();
             const el = document.getElementById('dockSearch');
             if (el) { el.focus(); el.setSelectionRange(el.value.length, el.value.length); }
+          } else if (event.target.id === 'dockQuickInput') {
+            const btn = document.getElementById('dockQuickBtn');
+            if (btn && !btn.disabled) {
+              const v = event.target.value.trim();
+              const isEn = v && !/[\u4e00-\u9fff]/.test(v);
+              btn.textContent = isEn ? '译中文' : '译英文';
+            }
           } else if (event.target.id === 'demoRateInput') {
             state.ttsRate = Number(event.target.value);
             renderDock();
           }
+        });
+
+        dockBody.addEventListener('submit', async (event) => {
+          if (!event.target || event.target.id !== 'dockQuickForm') return;
+          event.preventDefault();
+          const input = document.getElementById('dockQuickInput');
+          const raw = input ? input.value.trim() : '';
+          if (!raw) {
+            showToast('请输入要翻译的中文或英文');
+            return;
+          }
+          const isZh = /[\u4e00-\u9fff]/.test(raw) && ((raw.match(/[\u4e00-\u9fff]/g) || []).length * 3 >= (raw.match(/[A-Za-z]/g) || []).length);
+          const now = new Date();
+          const hhmm = String(now.getHours()).padStart(2, '0') + ':' + String(now.getMinutes()).padStart(2, '0');
+          const id = 'manual-' + Date.now();
+          const newEntry = {
+            id,
+            key: null,
+            text: raw,
+            translation: '正在翻译…',
+            domain: isZh ? '中译英' : '手动查词',
+            day: '今天',
+            time: hhmm,
+            starred: false
+          };
+          if (input) input.value = '';
+          state.query = '';
+          state.filter = 'all';
+          state.entries.unshift(newEntry);
+          state.freshId = id;
+          renderDock();
+          try {
+            const lp = isZh ? 'zh-CN|en' : 'en|zh-CN';
+            const resp = await fetch('https://api.mymemory.translated.net/get?q=' + encodeURIComponent(raw) + '&langpair=' + encodeURIComponent(lp));
+            const data = await resp.json();
+            const out = data && data.responseData && data.responseData.translatedText;
+            newEntry.translation = (out && out.trim()) || '翻译失败，请稍后重试';
+          } catch {
+            newEntry.translation = '网络请求失败，请检查网络后重试';
+          }
+          renderDock();
+          setTimeout(() => { state.freshId = null; }, 500);
         });
 
         dockBody.addEventListener('change', (event) => {

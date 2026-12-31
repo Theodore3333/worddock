@@ -57,24 +57,43 @@ class EntriesAdapter(
         val entry = items[position]
         val ctx = holder.itemView.context
 
+        val zhToEn = TextNormalizer.isChineseToEnglish(entry.text)
         holder.tvOriginal.text = entry.text
-        holder.tvOriginal.typeface = Typeface.SERIF
-        holder.tvOriginal.textSize = if (TextNormalizer.isSingleWord(entry.text)) 21f else 16f
+        if (zhToEn) {
+            holder.tvOriginal.typeface = Typeface.DEFAULT_BOLD
+            holder.tvOriginal.textSize = 15f
+        } else {
+            holder.tvOriginal.typeface = Typeface.SERIF
+            holder.tvOriginal.textSize = if (TextNormalizer.isSingleWord(entry.text)) 21f else 16f
+        }
 
         when (entry.status) {
             WordEntry.STATUS_DONE -> {
                 holder.tvTranslation.text = entry.translation
-                holder.tvTranslation.setTextColor(ContextCompat.getColor(ctx, R.color.wd_ink_soft))
+                if (zhToEn) {
+                    holder.tvTranslation.typeface = Typeface.SERIF
+                    holder.tvTranslation.textSize = 15.5f
+                    holder.tvTranslation.setTextColor(ContextCompat.getColor(ctx, R.color.wd_ink))
+                } else {
+                    holder.tvTranslation.typeface = Typeface.DEFAULT
+                    holder.tvTranslation.textSize = 13.5f
+                    holder.tvTranslation.setTextColor(ContextCompat.getColor(ctx, R.color.wd_ink_soft))
+                }
+                holder.btnCopy.contentDescription = if (zhToEn) "复制英文" else "复制译文"
                 holder.btnCopy.visibility = View.VISIBLE
                 holder.btnRetry.visibility = View.GONE
             }
             WordEntry.STATUS_PENDING -> {
+                holder.tvTranslation.typeface = Typeface.DEFAULT
+                holder.tvTranslation.textSize = 13.5f
                 holder.tvTranslation.text = "正在翻译…"
                 holder.tvTranslation.setTextColor(ContextCompat.getColor(ctx, R.color.wd_muted))
                 holder.btnCopy.visibility = View.GONE
                 holder.btnRetry.visibility = View.GONE
             }
             else -> {
+                holder.tvTranslation.typeface = Typeface.DEFAULT
+                holder.tvTranslation.textSize = 13.5f
                 holder.tvTranslation.text = "翻译失败：${entry.error.ifBlank { "请重试" }}"
                 holder.tvTranslation.setTextColor(ContextCompat.getColor(ctx, R.color.wd_danger))
                 holder.btnCopy.visibility = View.GONE

@@ -160,4 +160,29 @@ class WordDockCoreTest {
         trigger.markHandled("self copied English")
         assertNull(trigger.consumeIfNew("self copied English"))
     }
+
+    @Test
+    fun bidirectionalChineseToEnglishDetectionAndSpeakableText() {
+        assertTrue(TextNormalizer.hasChinese("安静的图书馆"))
+        assertTrue(TextNormalizer.isChineseToEnglish("安静的图书馆"))
+        assertTrue(TextNormalizer.isChineseToEnglish("用 DeepSeek 翻译这段话"))
+        assertFalse(TextNormalizer.isChineseToEnglish("The quiet library smelled of old paper."))
+        assertFalse(TextNormalizer.isChineseToEnglish("The quiet library (图书馆)"))
+
+        assertEquals("zh-CN|en", TranslatorService.resolveLangPair("灵感总是在安静阅读时出现"))
+        assertEquals("en|zh-CN", TranslatorService.resolveLangPair("serendipity"))
+        assertEquals(TranslatorService.ZH_TO_EN_SYSTEM_PROMPT, TranslatorService.resolveSystemPrompt("安静的图书馆"))
+        assertEquals(TranslatorService.SYSTEM_PROMPT, TranslatorService.resolveSystemPrompt("quiet library"))
+
+        // Speaking a Chinese->English card should speak the translated English once done
+        assertNull(TextNormalizer.speakableEnglishFor("安静的图书馆", "", isDone = false))
+        assertEquals(
+            "quiet library",
+            TextNormalizer.speakableEnglishFor("安静的图书馆", "quiet library", isDone = true)
+        )
+        assertEquals(
+            "serendipity",
+            TextNormalizer.speakableEnglishFor("serendipity", "意外发现", isDone = true)
+        )
+    }
 }

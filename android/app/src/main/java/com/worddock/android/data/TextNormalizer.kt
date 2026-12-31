@@ -5,6 +5,8 @@ object TextNormalizer {
     private val HORIZONTAL_WS = Regex("[ \\t\\f\\u000B]+")
     private val MULTI_NEWLINES = Regex("\\n{3,}")
     private val ENGLISH_WORD = Regex("[A-Za-z]{2,}")
+    private val CHINESE_CHAR = Regex("[\\u4e00-\\u9fff]")
+    private val LATIN_CHAR = Regex("[A-Za-z]")
     private val BARE_URL = Regex("^https?://\\S+$", RegexOption.IGNORE_CASE)
 
     fun normalize(input: CharSequence?): String {
@@ -26,11 +28,31 @@ object TextNormalizer {
     fun hasTranslatableEnglish(text: String): Boolean =
         text.isNotEmpty() && ENGLISH_WORD.containsMatchIn(text)
 
+    fun hasChinese(text: String): Boolean =
+        text.isNotEmpty() && CHINESE_CHAR.containsMatchIn(text)
+
+    fun isChineseToEnglish(text: String): Boolean {
+        if (text.isEmpty()) return false
+        val zhCount = CHINESE_CHAR.findAll(text).count()
+        if (zhCount == 0) return false
+        val enCount = LATIN_CHAR.findAll(text).count()
+        return zhCount * 3 >= enCount
+    }
+
+    fun speakableEnglishFor(original: String, translation: String, isDone: Boolean): String? {
+        return if (isChineseToEnglish(original)) {
+            if (isDone && translation.isNotBlank()) translation else null
+        } else {
+            original.takeIf { it.isNotBlank() }
+        }
+    }
+
     fun isBareUrl(text: String): Boolean =
         BARE_URL.matches(text.trim())
 
     fun isSingleWord(text: String): Boolean {
         val visible = text.trim()
+        if (isChineseToEnglish(visible)) return false
         return visible.isNotEmpty() && visible.length <= 32 && !visible.any { it.isWhitespace() }
     }
 }

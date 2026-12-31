@@ -38,7 +38,20 @@ class TranslatorService(
             "只输出译文本身，不要解释、不要加引号、不要复述原文。如果输入已经是中文，原样返回。"
         ).joinToString("\n")
 
-        private val SENTENCE_REGEX = Regex("[^.!?;:]+[.!?;:]+[\"')\\]]*\\s*|[^.!?;:]+$")
+        val ZH_TO_EN_SYSTEM_PROMPT = listOf(
+            "你是「词坞」的翻译引擎。把用户提供的中文翻译成自然、地道的英文。",
+            "如果输入是一个中文词或短语，给出最常用、自然的英文表达（多个常用表达可用「 / 」分隔）。",
+            "如果是句子或段落，忠实、地道地翻译成流畅英文，保留原有的换行与段落结构。",
+            "只输出英文译文本身，不要解释、不要加引号、不要复述中文原文。"
+        ).joinToString("\n")
+
+        fun resolveLangPair(text: String): String =
+            if (TextNormalizer.isChineseToEnglish(text)) "zh-CN|en" else "en|zh-CN"
+
+        fun resolveSystemPrompt(text: String): String =
+            if (TextNormalizer.isChineseToEnglish(text)) ZH_TO_EN_SYSTEM_PROMPT else SYSTEM_PROMPT
+
+        private val SENTENCE_REGEX = Regex("[^.!?;:。！？；：]+[.!?;:。！？；：]+[\"')\\]”’】）]*\\s*|[^.!?;:。！？；：]+$")
         private val FENCED_REGEX = Regex("^```(?:[a-zA-Z]+)?\\s*\\n([\\s\\S]*?)\\n```$")
         private val HEX_ENTITY = Regex("&#x([0-9a-fA-F]+);")
         private val DEC_ENTITY = Regex("&#(\\d+);")
@@ -145,6 +158,7 @@ class TranslatorService(
         }
 
     private suspend fun translateFree(text: String, email: String): String {
+        val langPair = resolveLangPair(text)
         val paragraphs = text.split("\n")
         val out = mutableListOf<String>()
         for (paragraph in paragraphs) {
@@ -155,7 +169,7 @@ class TranslatorService(
             val chunks = chunkParagraph(paragraph)
             val parts = mutableListOf<String>()
             chunks.forEachIndexed { idx, chunk ->
-                parts.add(requestMyMemory(chunk, email))
+                parts.add(requestMyMemory(chunk, email, langPair))
                 if (idx < chunks.size - 1) delay(120)
             }
             out.add(joinParts(parts))
@@ -176,10 +190,10 @@ class TranslatorService(
         return sb.toString()
     }
 
-    private suspend fun requestMyMemory(chunk: String, email: String): String {
+    private suspend fun requestMyMemory(chunk: String, email: String, langPair: String): String {
         val urlBuilder = MYMEMORY_ENDPOINT.toHttpUrl().newBuilder()
             .addQueryParameter("q", chunk)
-            .addQueryParameter("langpair", "en|zh-CN")
+            .addQueryParameter("langpair", langPair)
         if (email.isNotBlank()) urlBuilder.addQueryParameter("de", email)
 
         val request = Request.Builder()
@@ -252,11 +266,12 @@ class TranslatorService(
             "$normalizedBase/chat/completions"
         }
 
+        val systemPrompt = resolveSystemPrompt(text)
         val payload = JSONObject().apply {
             put("model", cfg.model)
             put("stream", false)
             put("messages", JSONArray().apply {
-                put(JSONObject().put("role", "system").put("content", SYSTEM_PROMPT))
+                put(JSONObject().put("role", "system").put("content", systemPrompt))
                 put(JSONObject().put("role", "user").put("content", text))
             })
         }

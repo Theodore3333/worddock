@@ -8,7 +8,8 @@ const {
   decodeEntities,
   cleanModelOutput,
   extractAssistantContent,
-  TranslationError
+  TranslationError,
+  ZH_TO_EN_SYSTEM_PROMPT
 } = require('../src/main/translator');
 
 function mockResponse(status, payload) {
@@ -277,4 +278,48 @@ test('output helpers strip fences and extract array content', () => {
     }),
     '你好'
   );
+});
+
+test('translator switches to zh-CN|en for Chinese input on MyMemory and AI', async () => {
+  let seenLangpair = '';
+  const freeTranslator = new Translator({
+    fetchImpl: async (url) => {
+      const parsed = new URL(url);
+      seenLangpair = parsed.searchParams.get('langpair');
+      return mockResponse(200, myMemoryPayload('quiet library'));
+    }
+  });
+  const freeOut = await freeTranslator.translate({
+    text: '安静的图书馆',
+    engine: 'free',
+    settings: freeSettings
+  });
+  assert.equal(seenLangpair, 'zh-CN|en');
+  assert.equal(freeOut, 'quiet library');
+
+  let seenPrompt = '';
+  const aiTranslator = new Translator({
+    fetchImpl: async (_url, init) => {
+      const body = JSON.parse(init.body);
+      seenPrompt = body.messages[0].content;
+      return mockResponse(200, {
+        choices: [{ message: { content: 'Inspiration strikes during quiet reading.' } }]
+      });
+    }
+  });
+  const aiOut = await aiTranslator.translate({
+    text: '灵感总是在安静阅读时出现',
+    engine: 'deepseek',
+    settings: {
+      providers: {
+        deepseek: {
+          baseURL: 'https://api.deepseek.com',
+          apiKey: 'sk-test',
+          model: 'deepseek-chat'
+        }
+      }
+    }
+  });
+  assert.equal(seenPrompt, ZH_TO_EN_SYSTEM_PROMPT);
+  assert.equal(aiOut, 'Inspiration strikes during quiet reading.');
 });

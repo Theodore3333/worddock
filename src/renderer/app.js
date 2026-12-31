@@ -284,8 +284,17 @@
     return entry.capturedAt || entry.createdAt || new Date().toISOString();
   }
 
+  function isChineseToEnglishText(text) {
+    const raw = String(text || '');
+    const zh = raw.match(/[\u4e00-\u9fff]/g);
+    if (!zh || !zh.length) return false;
+    const en = raw.match(/[A-Za-z]/g);
+    return zh.length * 3 >= (en ? en.length : 0);
+  }
+
   function isWordText(text) {
     const trimmed = String(text || '').trim();
+    if (isChineseToEnglishText(trimmed)) return false;
     return (
       trimmed.length > 0 &&
       trimmed.length <= 32 &&
@@ -636,6 +645,16 @@
     const entry = getEntry(id);
     if (!entry || !entry.text) return;
 
+    const zhToEn = isChineseToEnglishText(entry.text);
+    const speakText =
+      zhToEn && entry.status === 'done' && entry.translation
+        ? entry.translation
+        : entry.text;
+    if (zhToEn && (entry.status !== 'done' || !entry.translation)) {
+      showToast('英文译文生成后即可朗读');
+      return;
+    }
+
     if (speechTargetId === id && speechStatus !== 'idle') {
       stopDesktopSpeech();
       return;
@@ -648,7 +667,7 @@
     updateEntrySpeakButtons();
 
     try {
-      const result = await api.synthesizeSpeech({ text: entry.text });
+      const result = await api.synthesizeSpeech({ text: speakText });
       if (seq !== speechSeq) return;
 
       if (result && result.ok && result.mode === 'audio' && result.audioBase64) {
@@ -663,7 +682,7 @@
               (state.settings && state.settings.tts && state.settings.tts.rate) ||
               1.0;
             speechTargetId = id;
-            playWithBrowserSpeech(entry.text, rate, seq, null, (err) =>
+            playWithBrowserSpeech(speakText, rate, seq, null, (err) =>
               showToast(err, { error: true })
             );
           }
@@ -672,7 +691,7 @@
       }
 
       if (result && result.ok && result.mode === 'browser') {
-        playWithBrowserSpeech(entry.text, result.rate, seq, null, (err) =>
+        playWithBrowserSpeech(speakText, result.rate, seq, null, (err) =>
           showToast(err, { error: true })
         );
         return;
@@ -684,14 +703,14 @@
       showToast(
         `${(result && result.error) || '在线语音暂不可用'}，已回退浏览器语音`
       );
-      playWithBrowserSpeech(entry.text, fallbackRate, seq, null, (err) =>
+      playWithBrowserSpeech(speakText, fallbackRate, seq, null, (err) =>
         showToast(err, { error: true })
       );
     } catch {
       if (seq !== speechSeq) return;
       const fallbackRate =
         (state.settings && state.settings.tts && state.settings.tts.rate) || 1.0;
-      playWithBrowserSpeech(entry.text, fallbackRate, seq, null, (err) =>
+      playWithBrowserSpeech(speakText, fallbackRate, seq, null, (err) =>
         showToast(err, { error: true })
       );
     }
@@ -844,7 +863,8 @@
 
     const total = state.entries.length;
     const starred = state.entries.filter((entry) => entry.starred).length;
-    toolbar.hidden = total === 0;
+    const row = toolbar.querySelector('.toolbar-row');
+    if (row) row.hidden = total === 0;
 
     const allCount = toolbar.querySelector('[data-count="all"]');
     if (allCount) allCount.textContent = String(total);
@@ -913,7 +933,9 @@
   }
 
   function entryMarkup(entry) {
+    const zhToEn = isChineseToEnglishText(entry.text);
     const classes = ['entry'];
+    if (zhToEn) classes.push('is-zh-to-en');
     if (isWordText(entry.text)) classes.push('is-word');
     if (entry.status === 'pending') classes.push('is-pending');
     if (entry.status === 'error') classes.push('is-error');
@@ -936,12 +958,12 @@
         </button>
       `;
     } else {
-      sourceMarkup = `<span class="source-plain">${escapeHtml(source.domain || '本地')}</span>`;
+      sourceMarkup = `<span class="source-plain">${escapeHtml(source.domain || source.title || '本地')}</span>`;
     }
 
     let translationMarkup;
     if (entry.status === 'done') {
-      translationMarkup = `<div class="entry-translation" lang="zh-CN">${escapeHtml(entry.translation)}</div>`;
+      translationMarkup = `<div class="entry-translation" lang="${zhToEn ? 'en' : 'zh-CN'}">${escapeHtml(entry.translation)}</div>`;
     } else if (entry.status === 'pending') {
       translationMarkup = `
         <div class="entry-translation is-pending" aria-label="正在翻译">
@@ -960,10 +982,19 @@
       speechTargetId === entry.id && speechStatus === 'loading';
     if (isSpeaking || isSpeakLoading) classes.push('is-speaking');
 
-    const speakButton = `<button type="button" class="mini-btn speak-btn${isSpeaking ? ' is-speaking' : ''}${isSpeakLoading ? ' is-loading' : ''}" data-action="speak" title="${isSpeaking ? '停止朗读' : isSpeakLoading ? '正在合成语音…' : '朗读原文'}" aria-label="${isSpeaking ? '停止朗读' : '朗读原文'}" aria-pressed="${isSpeaking || isSpeakLoading ? 'true' : 'false'}">${isSpeaking ? icon('stop', 13) : isSpeakLoading ? '<span class="spinner" aria-hidden="true"></span>' : icon('volume', 15)}</button>`;
+    const speakLabel = isSpeaking
+      ? '停止朗读'
+      : isSpeakLoading
+        ? '正在合成语音…'
+        : zhToEn
+          ? '朗读英文'
+          : '朗读原文';
+    const copyLabel = zhToEn ? '复制英文' : '复制译文';
+
+    const speakButton = `<button type="button" class="mini-btn speak-btn${isSpeaking ? ' is-speaking' : ''}${isSpeakLoading ? ' is-loading' : ''}" data-action="speak" title="${speakLabel}" aria-label="${speakLabel}" aria-pressed="${isSpeaking || isSpeakLoading ? 'true' : 'false'}">${isSpeaking ? icon('stop', 13) : isSpeakLoading ? '<span class="spinner" aria-hidden="true"></span>' : icon('volume', 15)}</button>`;
     const copyButton =
       entry.status === 'done'
-        ? `<button type="button" class="mini-btn" data-action="copy" title="复制译文" aria-label="复制译文">${icon('copy', 15)}</button>`
+        ? `<button type="button" class="mini-btn" data-action="copy" title="${copyLabel}" aria-label="${copyLabel}">${icon('copy', 15)}</button>`
         : '';
     const retryButton =
       entry.status === 'error'
@@ -974,7 +1005,7 @@
     return `
       <article class="${classes.join(' ')}" data-id="${escapeHtml(entry.id)}">
         <div class="entry-head">
-          <p class="entry-text" lang="en">${escapeHtml(entry.text)}</p>
+          <p class="entry-text" lang="${zhToEn ? 'zh-CN' : 'en'}">${escapeHtml(entry.text)}</p>
           <button type="button" class="mini-btn star-btn${starred ? ' is-on' : ''}" data-action="star" title="${starred ? '取消收藏' : '收藏'}" aria-label="${starred ? '取消收藏' : '收藏'}" aria-pressed="${starred ? 'true' : 'false'}">
             ${icon('star', 16)}
           </button>
@@ -1046,13 +1077,17 @@
   function renderListView() {
     viewEl.innerHTML = `
       <div class="list-view">
-        <div class="list-toolbar" hidden>
+        <div class="list-toolbar">
           <div class="search-wrap">
             <span class="search-icon" aria-hidden="true">${icon('search', 15)}</span>
-            <input id="searchInput" class="search-input" type="search" placeholder="搜索英文、译文或来源" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" aria-label="搜索单词本">
+            <input id="searchInput" class="search-input" type="search" placeholder="搜索英文、中文或译文" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" aria-label="搜索单词本">
             <button type="button" class="search-clear" data-action="clear-search" title="清除搜索" aria-label="清除搜索" hidden>${icon('close', 13)}</button>
           </div>
-          <div class="toolbar-row">
+          <form id="quickTranslateForm" class="quick-translate-form" autocomplete="off">
+            <input id="quickTranslateInput" class="quick-translate-input" type="text" placeholder="输入中文译成英文（也支持英文译中文）" autocomplete="off" spellcheck="false" aria-label="输入中文翻译为英文">
+            <button type="submit" id="quickTranslateBtn" class="quick-translate-btn">译英文</button>
+          </form>
+          <div class="toolbar-row" hidden>
             <div class="chips" role="group" aria-label="筛选">
               <button type="button" class="chip is-active" data-action="filter" data-filter="all" aria-pressed="true">全部 <span class="chip-count" data-count="all">0</span></button>
               <button type="button" class="chip" data-action="filter" data-filter="starred" aria-pressed="false">收藏 <span class="chip-count" data-count="starred">0</span></button>
@@ -2158,10 +2193,55 @@
   function handleCopy(id) {
     const entry = getEntry(id);
     if (!entry || !entry.translation) return;
+    const zhToEn = isChineseToEnglishText(entry.text);
     api
       .copyText(entry.translation)
-      .then(() => showToast('已复制译文'))
+      .then(() => showToast(zhToEn ? '已复制英文' : '已复制译文'))
       .catch(reportError);
+  }
+
+  async function handleQuickTranslateSubmit(event) {
+    event.preventDefault();
+    const input = viewEl.querySelector('#quickTranslateInput');
+    const button = viewEl.querySelector('#quickTranslateBtn');
+    if (!input) return;
+    const raw = (input.value || '').trim();
+    if (!raw) {
+      input.focus();
+      showToast('请输入要翻译的中文或英文');
+      return;
+    }
+    if (button && button.disabled) return;
+
+    const prevText = raw;
+    input.value = '';
+    if (button) {
+      button.disabled = true;
+      button.textContent = '翻译中…';
+    }
+    if (state.query || state.filter !== 'all') {
+      resetListFilters();
+      updateToolbarState();
+    }
+    const scroller = viewEl.querySelector('#listScroll');
+    if (scroller) scroller.scrollTop = 0;
+
+    try {
+      await api.translateManual(prevText);
+      const nextScroller = viewEl.querySelector('#listScroll');
+      if (nextScroller) nextScroller.scrollTop = 0;
+    } catch (error) {
+      input.value = prevText;
+      reportError(error);
+    } finally {
+      if (button) {
+        button.disabled = false;
+        const currentVal = (input.value || '').trim();
+        button.textContent =
+          !currentVal || isChineseToEnglishText(currentVal) ? '译英文' : '译中文';
+      }
+      input.focus();
+    }
   }
 
   function handleSource(id) {
@@ -2378,6 +2458,15 @@
       state.listScrollTop = 0;
       updateToolbarState();
       refreshEntriesArea({ preserveScroll: false, preserveFocus: false });
+      return;
+    }
+
+    if (state.view === 'list' && target.id === 'quickTranslateInput') {
+      const btn = viewEl.querySelector('#quickTranslateBtn');
+      if (btn && !btn.disabled) {
+        const val = (target.value || '').trim();
+        btn.textContent = !val || isChineseToEnglishText(val) ? '译英文' : '译中文';
+      }
       return;
     }
 
@@ -2748,6 +2837,11 @@
 
     viewEl.addEventListener('input', handleViewInput);
     viewEl.addEventListener('change', handleViewChange);
+    viewEl.addEventListener('submit', (event) => {
+      if (event.target && event.target.id === 'quickTranslateForm') {
+        handleQuickTranslateSubmit(event);
+      }
+    });
     document.addEventListener('keydown', handleKeydown);
     resizeHandle.addEventListener('pointerdown', handleResizePointerDown);
     resizeHandle.addEventListener('pointermove', handleResizePointerMove);

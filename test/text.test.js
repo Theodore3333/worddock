@@ -5,6 +5,9 @@ const assert = require('node:assert/strict');
 const {
   normalizeText,
   hasTranslatableEnglish,
+  hasChinese,
+  isChineseToEnglish,
+  detectTranslationDirection,
   isSingleWord,
   domainFromUrl,
   sanitizeSource
@@ -26,6 +29,17 @@ test('English detection requires two Latin letters', () => {
   assert.equal(hasTranslatableEnglish('hello world'), true);
   assert.equal(hasTranslatableEnglish('a'), false);
   assert.equal(hasTranslatableEnglish('你好世界'), false);
+});
+
+test('Chinese detection and translation direction heuristics', () => {
+  assert.equal(hasChinese('你好'), true);
+  assert.equal(hasChinese('hello'), false);
+  assert.equal(isChineseToEnglish('安静的图书馆'), true);
+  assert.equal(isChineseToEnglish('用 DeepSeek 翻译这段话'), true);
+  assert.equal(isChineseToEnglish('The quiet library smelled of old paper.'), false);
+  assert.equal(isChineseToEnglish('The quiet library (图书馆)'), false);
+  assert.equal(detectTranslationDirection('灵感总是在安静阅读时出现'), 'zh-to-en');
+  assert.equal(detectTranslationDirection('serendipity'), 'en-to-zh');
 });
 
 test('single-word detection', () => {

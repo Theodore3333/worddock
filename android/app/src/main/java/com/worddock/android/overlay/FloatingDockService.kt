@@ -24,6 +24,7 @@ import android.view.LayoutInflater
 import android.view.MotionEvent
 import android.view.View
 import android.view.WindowManager
+import android.view.inputmethod.EditorInfo
 import android.widget.EditText
 import android.widget.ImageButton
 import android.widget.ProgressBar
@@ -718,8 +719,17 @@ class FloatingDockService : Service() {
 
         val entriesAdapter = EntriesAdapter(
             onSpeak = { entry ->
+                val speakText = TextNormalizer.speakableEnglishFor(
+                    entry.text,
+                    entry.translation,
+                    entry.status == WordEntry.STATUS_DONE
+                )
+                if (speakText == null) {
+                    Toast.makeText(this@FloatingDockService, "英文译文生成后即可朗读", Toast.LENGTH_SHORT).show()
+                    return@EntriesAdapter
+                }
                 serviceScope.launch {
-                    app.speakText(entry.id, entry.text) { msg ->
+                    app.speakText(entry.id, speakText) { msg ->
                         Toast.makeText(this@FloatingDockService, msg, Toast.LENGTH_SHORT).show()
                     }
                 }
@@ -727,7 +737,8 @@ class FloatingDockService : Service() {
             onStar = { entry -> app.store.toggleStar(entry.id) },
             onCopy = { entry ->
                 copyToClipboard(entry.translation)
-                Toast.makeText(this, "已复制译文", Toast.LENGTH_SHORT).show()
+                val msg = if (TextNormalizer.isChineseToEnglish(entry.text)) "已复制英文" else "已复制译文"
+                Toast.makeText(this, msg, Toast.LENGTH_SHORT).show()
             },
             onRetry = { entry ->
                 app.retryEntryAsync(entry.id)
@@ -752,17 +763,43 @@ class FloatingDockService : Service() {
             startActivity(intent)
         }
 
-        btnQuickSend.setOnClickListener {
+        fun submitQuickInput() {
             val raw = TextNormalizer.normalize(etQuickInput.text)
-            if (raw.isEmpty()) {
-                Toast.makeText(this, "请输入或粘贴要翻译的英文", Toast.LENGTH_SHORT).show()
-                return@setOnClickListener
+            if (raw.isEmpty() || (!TextNormalizer.hasChinese(raw) && !TextNormalizer.hasTranslatableEnglish(raw))) {
+                Toast.makeText(this, "请输入要翻译的中文或英文", Toast.LENGTH_SHORT).show()
+                return
             }
             etQuickInput.setText("")
+            val label = if (TextNormalizer.isChineseToEnglish(raw)) "中译英" else "手动查词"
+            if (searchQuery.isNotEmpty() || filterStarredOnly) {
+                searchQuery = ""
+                filterStarredOnly = false
+                etSearch.setText("")
+            }
             serviceScope.launch {
-                app.captureAndTranslate(raw, WordSource(app = "overlay", label = "手动查词"))
+                app.captureAndTranslate(raw, WordSource(app = "overlay", label = label))
+                rvEntries.scrollToPosition(0)
             }
         }
+
+        etQuickInput.addTextChangedListener(object : TextWatcher {
+            override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) {}
+            override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) {
+                val clean = TextNormalizer.normalize(s)
+                btnQuickSend.text =
+                    if (clean.isEmpty() || TextNormalizer.isChineseToEnglish(clean)) "译英文" else "译中文"
+            }
+            override fun afterTextChanged(s: Editable?) {}
+        })
+        etQuickInput.setOnEditorActionListener { _, actionId, _ ->
+            if (actionId == EditorInfo.IME_ACTION_SEND || actionId == EditorInfo.IME_ACTION_DONE) {
+                submitQuickInput()
+                true
+            } else {
+                false
+            }
+        }
+        btnQuickSend.setOnClickListener { submitQuickInput() }
 
         btnPasteTranslate.setOnClickListener {
             val clipText = readClipboardText()

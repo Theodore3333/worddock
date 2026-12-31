@@ -180,13 +180,66 @@
             android:textStyle="bold" />
     </LinearLayout>
 
+    <!-- Search bar at top of notebook -->
+    <EditText
+        android:id="@+id/etMainSearch"
+        android:layout_width="match_parent"
+        android:layout_height="36dp"
+        android:layout_marginTop="12dp"
+        android:background="@drawable/bg_input"
+        android:hint="搜索历史英文、中文或译文"
+        android:inputType="text"
+        android:paddingLeft="11dp"
+        android:paddingRight="11dp"
+        android:textColor="@color/wd_ink"
+        android:textColorHint="@color/wd_muted"
+        android:textSize="12.5sp" />
+
+    <!-- Chinese->English (or English->Chinese) input directly below search -->
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="8dp"
+        android:gravity="center_vertical"
+        android:orientation="horizontal">
+
+        <EditText
+            android:id="@+id/etMainQuickInput"
+            android:layout_width="0dp"
+            android:layout_height="38dp"
+            android:layout_weight="1"
+            android:background="@drawable/bg_input"
+            android:hint="输入中文译成英文，或输入英文…"
+            android:imeOptions="actionSend"
+            android:inputType="text"
+            android:paddingLeft="11dp"
+            android:paddingRight="11dp"
+            android:textColor="@color/wd_ink"
+            android:textColorHint="@color/wd_muted"
+            android:textSize="13sp" />
+
+        <TextView
+            android:id="@+id/btnMainQuickSend"
+            android:layout_width="wrap_content"
+            android:layout_height="38dp"
+            android:layout_marginStart="6dp"
+            android:background="@drawable/bg_btn_primary"
+            android:gravity="center"
+            android:paddingLeft="13dp"
+            android:paddingRight="13dp"
+            android:text="译英文"
+            android:textColor="@color/wd_cream"
+            android:textSize="12.5sp"
+            android:textStyle="bold" />
+    </LinearLayout>
+
     <!-- History heading -->
     <TextView
         android:id="@+id/tvHistoryCount"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
-        android:layout_marginTop="14dp"
-        android:layout_marginBottom="8dp"
+        android:layout_marginTop="10dp"
+        android:layout_marginBottom="6dp"
         android:text="历史翻译"
         android:textColor="@color/wd_muted"
         android:textSize="12sp"
