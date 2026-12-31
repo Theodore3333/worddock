@@ -1074,6 +1074,15 @@
     state.freshIds.clear();
   }
 
+  function autoResizeQuickInput(input) {
+    if (!input) return;
+    const maxHeight = 132;
+    input.style.height = 'auto';
+    const nextHeight = Math.min(input.scrollHeight, maxHeight);
+    input.style.height = `${Math.max(36, nextHeight)}px`;
+    input.style.overflowY = input.scrollHeight > maxHeight ? 'auto' : 'hidden';
+  }
+
   function renderListView() {
     viewEl.innerHTML = `
       <div class="list-view">
@@ -1084,7 +1093,7 @@
             <button type="button" class="search-clear" data-action="clear-search" title="清除搜索" aria-label="清除搜索" hidden>${icon('close', 13)}</button>
           </div>
           <form id="quickTranslateForm" class="quick-translate-form" autocomplete="off">
-            <input id="quickTranslateInput" class="quick-translate-input" type="text" placeholder="输入中文译成英文（也支持英文译中文）" autocomplete="off" spellcheck="false" aria-label="输入中文翻译为英文">
+            <textarea id="quickTranslateInput" class="quick-translate-input" rows="1" placeholder="输入或粘贴中文译成英文（也支持英文译中文）" autocomplete="off" spellcheck="false" aria-label="输入中文翻译为英文"></textarea>
             <button type="submit" id="quickTranslateBtn" class="quick-translate-btn">译英文</button>
           </form>
           <div class="toolbar-row" hidden>
@@ -1101,6 +1110,8 @@
 
     const searchInput = viewEl.querySelector('#searchInput');
     if (searchInput) searchInput.value = state.query;
+    const quickInput = viewEl.querySelector('#quickTranslateInput');
+    if (quickInput) autoResizeQuickInput(quickInput);
     const scroller = viewEl.querySelector('#listScroll');
     renderEntriesInto(scroller);
     updateToolbarState();
@@ -2215,6 +2226,7 @@
 
     const prevText = raw;
     input.value = '';
+    autoResizeQuickInput(input);
     if (button) {
       button.disabled = true;
       button.textContent = '翻译中…';
@@ -2232,6 +2244,7 @@
       if (nextScroller) nextScroller.scrollTop = 0;
     } catch (error) {
       input.value = prevText;
+      autoResizeQuickInput(input);
       reportError(error);
     } finally {
       if (button) {
@@ -2462,6 +2475,7 @@
     }
 
     if (state.view === 'list' && target.id === 'quickTranslateInput') {
+      autoResizeQuickInput(target);
       const btn = viewEl.querySelector('#quickTranslateBtn');
       if (btn && !btn.disabled) {
         const val = (target.value || '').trim();
@@ -2837,6 +2851,18 @@
 
     viewEl.addEventListener('input', handleViewInput);
     viewEl.addEventListener('change', handleViewChange);
+    viewEl.addEventListener('keydown', (event) => {
+      const target = event.target;
+      if (
+        target &&
+        target.id === 'quickTranslateInput' &&
+        event.key === 'Enter' &&
+        !event.shiftKey &&
+        !event.isComposing
+      ) {
+        handleQuickTranslateSubmit(event);
+      }
+    });
     viewEl.addEventListener('submit', (event) => {
       if (event.target && event.target.id === 'quickTranslateForm') {
         handleQuickTranslateSubmit(event);
@@ -2856,6 +2882,11 @@
     window.addEventListener('pointercancel', handleTopbarPointerCancel);
     topbarEl.addEventListener('lostpointercapture', handleTopbarLostPointerCapture);
     window.addEventListener('blur', handleTopbarWindowBlur);
+    window.addEventListener('resize', () => {
+      if (state.view === 'list') {
+        autoResizeQuickInput(viewEl.querySelector('#quickTranslateInput'));
+      }
+    });
     railExpand.addEventListener('click', () => {
       api.setCollapsed(false).catch(reportError);
     });

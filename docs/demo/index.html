@@ -1255,7 +1255,7 @@
 
       .dock-quick-form {
         display: flex;
-        align-items: center;
+        align-items: flex-end;
         gap: 6px;
         margin-top: 8px;
       }
@@ -1263,13 +1263,21 @@
       .dock-quick-input {
         flex: 1;
         min-width: 0;
-        height: 34px;
-        padding: 0 10px;
+        min-height: 34px;
+        max-height: 120px;
+        padding: 7px 10px;
         border: 1px solid rgba(30, 43, 36, 0.1);
         border-radius: 9px;
         background: rgba(255, 252, 246, 0.9);
         color: var(--ink);
+        font-family: inherit;
         font-size: 12px;
+        line-height: 1.45;
+        resize: none;
+        overflow-x: hidden;
+        overflow-y: hidden;
+        white-space: pre-wrap;
+        word-break: break-word;
         outline: none;
       }
 
@@ -2006,7 +2014,7 @@
               '<div class="search-wrap"><span class="search-icon">' + icon('search', 14) + '</span>' +
               '<input id="dockSearch" class="search-input" type="search" placeholder="搜索英文、中文或译文" value="' + esc(state.query) + '" /></div>' +
               '<form id="dockQuickForm" class="dock-quick-form" autocomplete="off">' +
-              '<input id="dockQuickInput" class="dock-quick-input" type="text" placeholder="输入中文译成英文（也支持英文译中文）" value="' + esc(quickDraft) + '" />' +
+              '<textarea id="dockQuickInput" class="dock-quick-input" rows="1" placeholder="输入或粘贴中文译成英文（也支持英文译中文）">' + esc(quickDraft) + '</textarea>' +
               '<button type="submit" id="dockQuickBtn" class="dock-quick-btn">' + (quickIsEn ? '译中文' : '译英文') + '</button>' +
               '</form>' +
               '<div class="toolbar-row">' +
@@ -2212,6 +2220,10 @@
             const el = document.getElementById('dockSearch');
             if (el) { el.focus(); el.setSelectionRange(el.value.length, el.value.length); }
           } else if (event.target.id === 'dockQuickInput') {
+            event.target.style.height = 'auto';
+            const nextH = Math.min(event.target.scrollHeight, 120);
+            event.target.style.height = Math.max(34, nextH) + 'px';
+            event.target.style.overflowY = event.target.scrollHeight > 120 ? 'auto' : 'hidden';
             const btn = document.getElementById('dockQuickBtn');
             if (btn && !btn.disabled) {
               const v = event.target.value.trim();
@@ -2221,6 +2233,20 @@
           } else if (event.target.id === 'demoRateInput') {
             state.ttsRate = Number(event.target.value);
             renderDock();
+          }
+        });
+
+        dockBody.addEventListener('keydown', (event) => {
+          if (
+            event.target &&
+            event.target.id === 'dockQuickInput' &&
+            event.key === 'Enter' &&
+            !event.shiftKey &&
+            !event.isComposing
+          ) {
+            event.preventDefault();
+            const form = document.getElementById('dockQuickForm');
+            if (form) form.requestSubmit();
           }
         });
 

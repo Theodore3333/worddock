@@ -390,7 +390,7 @@ body.is-window-dragging * {
 
 .quick-translate-form {
   display: flex;
-  align-items: center;
+  align-items: flex-end;
   gap: 6px;
   margin-top: 8px;
 }
@@ -398,13 +398,21 @@ body.is-window-dragging * {
 .quick-translate-input {
   flex: 1;
   min-width: 0;
-  height: 36px;
-  padding: 0 11px;
+  min-height: 36px;
+  max-height: 132px;
+  padding: 8px 11px;
   border: 1px solid rgba(30, 43, 36, 0.09);
   border-radius: 10px;
   background: rgba(255, 252, 246, 0.86);
   color: var(--ink);
+  font-family: inherit;
   font-size: 12.5px;
+  line-height: 1.48;
+  resize: none;
+  overflow-x: hidden;
+  overflow-y: hidden;
+  white-space: pre-wrap;
+  word-break: break-word;
   outline: none;
   transition: border-color 0.16s ease, background 0.16s ease, box-shadow 0.16s ease;
 }
