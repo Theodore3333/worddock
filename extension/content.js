@@ -583,6 +583,20 @@
     return letters / compact.length >= MIN_LATIN_RATIO;
   }
 
+  function isChineseToEnglish(text) {
+    const zh = String(text || '').match(/[\u4e00-\u9fff]/g);
+    if (!zh || !zh.length) return false;
+    const en = String(text || '').match(/[A-Za-z]/g);
+    return zh.length * 3 >= (en ? en.length : 0);
+  }
+
+  function looksTranslatable(text) {
+    if (looksEnglish(text)) return true;
+    const compact = String(text || '').replace(/\s+/g, '');
+    if (!compact) return false;
+    return /[\u4e00-\u9fff]/.test(compact);
+  }
+
   function isNodeInHost(node) {
     if (!node) return false;
     if (node === host) return true;
@@ -987,7 +1001,7 @@
         }
         const arrayBuffer = base64ToArrayBuffer(audioBase64);
         const decoded = await ctx.decodeAudioData(arrayBuffer);
-        if (requestSeq !== speechRequestSeq || requestedText !== currentText) {
+        if (requestSeq !== speechRequestSeq) {
           return true;
         }
         const source = ctx.createBufferSource();
@@ -1046,7 +1060,7 @@
     }
 
     const voices = await waitForSpeechVoices();
-    if (requestSeq !== speechRequestSeq || requestedText !== currentText) {
+    if (requestSeq !== speechRequestSeq) {
       return;
     }
 
@@ -1105,10 +1119,13 @@
       return;
     }
 
+    const zhToEn = isChineseToEnglish(currentText);
+    const requestedText = zhToEn ? currentTranslation : currentText;
+    if (!requestedText) return;
+
     clearSpeechErrorTimer();
     unlockAudioContext();
     const requestSeq = ++speechRequestSeq;
-    const requestedText = currentText;
     speechState = 'preparing';
     updateSpeechUi();
 
@@ -1122,7 +1139,7 @@
       desktopTts = null;
     }
 
-    if (requestSeq !== speechRequestSeq || requestedText !== currentText) {
+    if (requestSeq !== speechRequestSeq) {
       return;
     }
 
@@ -1182,6 +1199,7 @@
   }
 
   function buildIdle() {
+    const zhToEn = isChineseToEnglish(currentText);
     return el(
       'div',
       { class: 'wd-pill' },
@@ -1192,14 +1210,14 @@
           type: 'button',
           attrs: {
             'data-wd-action': 'send',
-            title: '翻译并存入单词本'
+            title: zhToEn ? '翻译为英文并存入词坞' : '翻译并存入单词本'
           }
         },
         buildMark(true),
         el('span', { class: 'wd-send-text' }, '发送到词坞')
       ),
-      el('span', { class: 'wd-sep', attrs: { 'aria-hidden': 'true' } }),
-      buildSpeakButton({ compact: true, label: '朗读' }),
+      !zhToEn ? el('span', { class: 'wd-sep', attrs: { 'aria-hidden': 'true' } }) : null,
+      !zhToEn ? buildSpeakButton({ compact: true, label: '朗读' }) : null,
       buildClose()
     );
   }
@@ -1218,6 +1236,8 @@
   }
 
   function buildResult() {
+    const zhToEn = isChineseToEnglish(currentText);
+    const copyLabel = zhToEn ? '复制英文' : '复制译文';
     const card = el(
       'div',
       { class: 'wd-card' },
@@ -1226,25 +1246,29 @@
         'div',
         {
           class: 'wd-translation',
-          attrs: { lang: 'zh-CN', tabindex: '0' }
+          attrs: { lang: zhToEn ? 'en' : 'zh-CN', tabindex: '0' }
         },
         currentTranslation
       ),
       currentText
-        ? el('div', { class: 'wd-original', attrs: { lang: 'en' } }, currentText)
+        ? el(
+            'div',
+            { class: 'wd-original', attrs: { lang: zhToEn ? 'zh-CN' : 'en' } },
+            currentText
+          )
         : null,
       el(
         'div',
         { class: 'wd-foot' },
-        buildSpeakButton({ label: '朗读原文' }),
+        buildSpeakButton({ label: zhToEn ? '朗读英文' : '朗读原文' }),
         el(
           'button',
           {
             class: 'wd-btn wd-btn-primary',
             type: 'button',
-            attrs: { 'data-wd-action': 'copy' }
+            attrs: { 'data-wd-action': 'copy', 'data-wd-copy-label': copyLabel }
           },
-          '复制译文'
+          copyLabel
         )
       )
     );
@@ -1252,6 +1276,7 @@
   }
 
   function buildError() {
+    const zhToEn = isChineseToEnglish(currentText);
     return el(
       'div',
       { class: 'wd-card' },
@@ -1263,12 +1288,16 @@
         '确认词坞已打开后重试；也可以在词坞设置里切换翻译引擎。'
       ),
       currentText
-        ? el('div', { class: 'wd-original', attrs: { lang: 'en' } }, currentText)
+        ? el(
+            'div',
+            { class: 'wd-original', attrs: { lang: zhToEn ? 'zh-CN' : 'en' } },
+            currentText
+          )
         : null,
       el(
         'div',
         { class: 'wd-foot' },
-        buildSpeakButton({ label: '朗读原文' }),
+        !zhToEn ? buildSpeakButton({ label: '朗读原文' }) : null,
         el(
           'button',
           {
@@ -1536,7 +1565,7 @@
     }
 
     const text = normalizeText(selection.toString());
-    if (!text || !looksEnglish(text)) return null;
+    if (!text || !looksTranslatable(text)) return null;
 
     const range = selection.getRangeAt(0);
     const rect = selectionAnchor(range);
@@ -1744,12 +1773,13 @@
     }
     if (action === 'copy') {
       if (!currentTranslation) return;
+      const defaultLabel = actionNode.getAttribute('data-wd-copy-label') || '复制译文';
       copyText(currentTranslation).then((copied) => {
         if (!actionNode.isConnected) return;
         actionNode.textContent = copied ? '已复制' : '复制失败';
         if (copyResetTimer) clearTimeout(copyResetTimer);
         copyResetTimer = setTimeout(() => {
-          if (actionNode.isConnected) actionNode.textContent = '复制译文';
+          if (actionNode.isConnected) actionNode.textContent = defaultLabel;
         }, 1600);
       });
     }

@@ -907,13 +907,8 @@ async function handleCapture(payload) {
   if (text.length > MAX_TEXT_LENGTH) {
     throw new HttpError(413, `选中的文字超过 ${MAX_TEXT_LENGTH} 个字符，请分段翻译`);
   }
-  const allowChinese = Boolean(payload && payload.allowChinese);
-  if (allowChinese) {
-    if (!hasTranslatableEnglish(text) && !hasChinese(text)) {
-      throw new HttpError(400, '请输入要翻译的中文或英文');
-    }
-  } else if (!hasTranslatableEnglish(text)) {
-    throw new HttpError(400, '请选择包含英文的文字');
+  if (!hasTranslatableEnglish(text) && !hasChinese(text)) {
+    throw new HttpError(400, '请选择包含英文或中文的文字');
   }
 
   const source = sanitizeSource(payload.source);

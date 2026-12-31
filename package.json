@@ -1,6 +1,6 @@
 {
   "name": "worddock",
-  "version": "1.0.5",
+  "version": "1.0.6",
   "description": "词坞 WordDock — 吸附在屏幕侧边的划词翻译与单词本",
   "main": "src/main/index.js",
   "author": "WordDock",

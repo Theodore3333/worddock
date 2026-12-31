@@ -34,7 +34,7 @@ object ScreenTextSelector {
 
     fun pickBestCandidate(candidates: List<TextNodeCandidate>): String? {
         return candidates
-            .filter { TextNormalizer.hasTranslatableEnglish(it.text) && it.text.length <= 2000 }
+            .filter { TextNormalizer.hasTranslatableText(it.text) && it.text.length <= 2000 }
             .minWithOrNull(compareBy<TextNodeCandidate> { it.area }.thenByDescending { it.depth })
             ?.text
     }
@@ -113,8 +113,8 @@ class WordDockAccessibilityService : AccessibilityService() {
         if (safeEnd <= safeStart) return
 
         val selected = TextNormalizer.normalize(rawFull.subSequence(safeStart, safeEnd))
-        if (selected.length < 2 || selected.length > 2000) return
-        if (!TextNormalizer.hasTranslatableEnglish(selected)) return
+        if (selected.isEmpty() || selected.length > 2000) return
+        if (!TextNormalizer.hasTranslatableText(selected)) return
 
         val now = System.currentTimeMillis()
         if (selected == lastSelectionText && now - lastSelectionAt < 1800) return
@@ -210,7 +210,7 @@ class WordDockAccessibilityService : AccessibilityService() {
         val rawText = node.text?.takeIf { it.isNotBlank() } ?: node.contentDescription
         if (!rawText.isNullOrBlank()) {
             val normalized = TextNormalizer.normalize(rawText)
-            if (normalized.length >= 2 && TextNormalizer.hasTranslatableEnglish(normalized)) {
+            if (normalized.isNotEmpty() && TextNormalizer.hasTranslatableText(normalized)) {
                 out.add(TextNodeCandidate(normalized, area, depth))
             }
         }

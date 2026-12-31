@@ -68,16 +68,30 @@ class TranslateTextActivity : AppCompatActivity() {
         scrim.setOnClickListener { finish() }
         btnClose.setOnClickListener { finish() }
 
+        val zhToEn = TextNormalizer.isChineseToEnglish(selectedText)
         val speakTag = "popup-translate"
+        if (zhToEn) {
+            btnCopy.text = "复制英文"
+            btnSpeak.text = "🔊 朗读英文"
+        }
         app.audioPlayer.setStateListener { tag, _ ->
             runOnUiThread {
-                btnSpeak.text = if (tag == speakTag) "⏹ 停止朗读" else "🔊 朗读原文"
+                btnSpeak.text = if (tag == speakTag) "⏹ 停止朗读" else if (zhToEn) "🔊 朗读英文" else "🔊 朗读原文"
             }
         }
 
         btnSpeak.setOnClickListener {
+            val speakTarget = TextNormalizer.speakableEnglishFor(
+                selectedText,
+                currentEntry?.translation.orEmpty(),
+                currentEntry?.status == WordEntry.STATUS_DONE
+            )
+            if (speakTarget == null) {
+                Toast.makeText(this@TranslateTextActivity, "英文译文生成后即可朗读", Toast.LENGTH_SHORT).show()
+                return@setOnClickListener
+            }
             scope.launch {
-                app.speakText(speakTag, selectedText) { msg ->
+                app.speakText(speakTag, speakTarget) { msg ->
                     Toast.makeText(this@TranslateTextActivity, msg, Toast.LENGTH_SHORT).show()
                 }
             }
@@ -89,7 +103,7 @@ class TranslateTextActivity : AppCompatActivity() {
                 app.clipboardAutoTrigger.markHandled(trans)
                 val cm = getSystemService(CLIPBOARD_SERVICE) as ClipboardManager
                 cm.setPrimaryClip(ClipData.newPlainText("WordDock", trans))
-                Toast.makeText(this, "已复制译文", Toast.LENGTH_SHORT).show()
+                Toast.makeText(this, if (zhToEn) "已复制英文" else "已复制译文", Toast.LENGTH_SHORT).show()
             }
         }
 

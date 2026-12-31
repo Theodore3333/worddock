@@ -132,15 +132,20 @@ class WordDockCoreTest {
         val picked = ScreenTextSelector.pickBestCandidate(
             listOf(
                 TextNodeCandidate("Full parent container with lots of tweets and nav chrome", area = 900_000L, depth = 2),
-                TextNodeCandidate("纯中文节点不应该被选中", area = 1_000L, depth = 10),
+                TextNodeCandidate("123456", area = 1_000L, depth = 10),
                 TextNodeCandidate("The quiet library smelled of old paper.", area = 42_000L, depth = 8),
                 TextNodeCandidate("A".repeat(2500), area = 5_000L, depth = 9)
             )
         )
         assertEquals("The quiet library smelled of old paper.", picked)
 
+        val pickedChinese = ScreenTextSelector.pickBestCandidate(
+            listOf(TextNodeCandidate("灵感总是在安静阅读时出现", area = 5_000L, depth = 4))
+        )
+        assertEquals("灵感总是在安静阅读时出现", pickedChinese)
+
         val none = ScreenTextSelector.pickBestCandidate(
-            listOf(TextNodeCandidate("只有中文消息", area = 5_000L, depth = 4))
+            listOf(TextNodeCandidate("1234567890", area = 5_000L, depth = 4))
         )
         assertNull(none)
     }

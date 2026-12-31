@@ -31,6 +31,9 @@ object TextNormalizer {
     fun hasChinese(text: String): Boolean =
         text.isNotEmpty() && CHINESE_CHAR.containsMatchIn(text)
 
+    fun hasTranslatableText(text: String): Boolean =
+        hasTranslatableEnglish(text) || hasChinese(text)
+
     fun isChineseToEnglish(text: String): Boolean {
         if (text.isEmpty()) return false
         val zhCount = CHINESE_CHAR.findAll(text).count()

@@ -122,6 +122,7 @@ class FloatingDockService : Service() {
     private var quickTranslateJob: Job? = null
     private var activeQuickBubbleSpeakBtn: TextView? = null
     private var activeQuickCardSpeakBtn: TextView? = null
+    private var activeQuickCardSpeakIdleLabel: String = "🔊 朗读原文"
 
     private var panelView: View? = null
     private var adapter: EntriesAdapter? = null
@@ -220,7 +221,7 @@ class FloatingDockService : Service() {
                 activeQuickBubbleSpeakBtn?.text =
                     if (tag == QUICK_BUBBLE_SPEAK_TAG) "⏹ 停止" else "🔊 朗读"
                 activeQuickCardSpeakBtn?.text =
-                    if (tag == QUICK_BUBBLE_SPEAK_TAG) "⏹ 停止朗读" else "🔊 朗读原文"
+                    if (tag == QUICK_BUBBLE_SPEAK_TAG) "⏹ 停止朗读" else activeQuickCardSpeakIdleLabel
             }
         }
     }
@@ -353,7 +354,7 @@ class FloatingDockService : Service() {
                                         dragCapturedText = null
                                         dragCapturedSource = null
                                         view.setBackgroundResource(R.drawable.bg_floating_ball)
-                                        updateDragPreview("移到英文段落上松手即可查词", null)
+                                        updateDragPreview("移到英文或中文段落上松手即可查词", null)
                                     }
                                 }
                             } else {
@@ -490,6 +491,7 @@ class FloatingDockService : Service() {
         val pillContainer = view.findViewById<View>(R.id.quickPillContainer)
         val cardContainer = view.findViewById<View>(R.id.quickCardContainer)
         val btnBubbleTranslate = view.findViewById<TextView>(R.id.btnBubbleTranslate)
+        val dividerBubbleSpeak = view.findViewById<View>(R.id.dividerBubbleSpeak)
         val btnBubbleSpeak = view.findViewById<TextView>(R.id.btnBubbleSpeak)
         val btnBubbleDismiss = view.findViewById<TextView>(R.id.btnBubbleDismiss)
 
@@ -502,6 +504,15 @@ class FloatingDockService : Service() {
         val btnQuickHistory = view.findViewById<TextView>(R.id.btnQuickHistory)
         val btnQuickCopy = view.findViewById<TextView>(R.id.btnQuickCopy)
         val btnQuickSpeak = view.findViewById<TextView>(R.id.btnQuickSpeak)
+
+        val zhToEn = TextNormalizer.isChineseToEnglish(cleanText)
+        activeQuickCardSpeakIdleLabel = if (zhToEn) "🔊 朗读英文" else "🔊 朗读原文"
+        if (zhToEn) {
+            dividerBubbleSpeak.visibility = View.GONE
+            btnBubbleSpeak.visibility = View.GONE
+            btnQuickCopy.text = "复制英文"
+            btnQuickSpeak.text = activeQuickCardSpeakIdleLabel
+        }
 
         activeQuickBubbleSpeakBtn = btnBubbleSpeak
         activeQuickCardSpeakBtn = btnQuickSpeak
@@ -558,8 +569,17 @@ class FloatingDockService : Service() {
 
         val speakClick = View.OnClickListener {
             cancelAutoHide()
+            val speakTarget = TextNormalizer.speakableEnglishFor(
+                cleanText,
+                currentTranslation,
+                currentTranslation.isNotBlank()
+            )
+            if (speakTarget == null) {
+                Toast.makeText(this@FloatingDockService, "英文译文生成后即可朗读", Toast.LENGTH_SHORT).show()
+                return@OnClickListener
+            }
             serviceScope.launch {
-                app.speakText(QUICK_BUBBLE_SPEAK_TAG, cleanText) { msg ->
+                app.speakText(QUICK_BUBBLE_SPEAK_TAG, speakTarget) { msg ->
                     Toast.makeText(this@FloatingDockService, msg, Toast.LENGTH_SHORT).show()
                 }
             }
@@ -570,7 +590,7 @@ class FloatingDockService : Service() {
         btnQuickCopy.setOnClickListener {
             if (currentTranslation.isNotBlank()) {
                 copyToClipboard(currentTranslation)
-                Toast.makeText(this, "已复制译文", Toast.LENGTH_SHORT).show()
+                Toast.makeText(this, if (zhToEn) "已复制英文" else "已复制译文", Toast.LENGTH_SHORT).show()
             }
         }
 

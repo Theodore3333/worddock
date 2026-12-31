@@ -35,6 +35,7 @@
             android:textStyle="bold" />
 
         <View
+            android:id="@+id/dividerBubbleSpeak"
             android:layout_width="1dp"
             android:layout_height="16dp"
             android:background="#33F5EEDD" />
