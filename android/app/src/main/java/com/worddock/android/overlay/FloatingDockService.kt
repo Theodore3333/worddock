@@ -64,7 +64,6 @@ class FloatingDockService : Service() {
         private const val CHANNEL_ID = "worddock_floating_channel"
         private const val NOTIF_ID = 37621
         private const val QUICK_BUBBLE_SPEAK_TAG = "quick-bubble"
-        private const val CLIP_BANNER_SPEAK_TAG = "clip-banner"
 
         @Volatile
         var isRunning: Boolean = false
@@ -125,14 +124,11 @@ class FloatingDockService : Service() {
 
     private var panelView: View? = null
     private var adapter: EntriesAdapter? = null
-    private var activeClipSpeakBtn: TextView? = null
     private var filterStarredOnly = false
     private var searchQuery = ""
 
     private var clipboardProbeView: View? = null
     private var clipboardCheckRunnable: Runnable? = null
-    private var lastAutoPoppedClipboard: String = ""
-    private var dismissedBannerClipboard: String = ""
 
     private val app: WordDockApp
         get() = WordDockApp.instance
@@ -224,8 +220,6 @@ class FloatingDockService : Service() {
                     if (tag == QUICK_BUBBLE_SPEAK_TAG) "⏹ 停止" else "🔊 朗读"
                 activeQuickCardSpeakBtn?.text =
                     if (tag == QUICK_BUBBLE_SPEAK_TAG) "⏹ 停止朗读" else "🔊 朗读原文"
-                activeClipSpeakBtn?.text =
-                    if (tag == CLIP_BANNER_SPEAK_TAG) "⏹ 停止" else "🔊 朗读"
             }
         }
     }
@@ -389,7 +383,7 @@ class FloatingDockService : Service() {
                         showQuickBubble(
                             text = dragCapturedText!!,
                             sourceLabel = dragCapturedSource ?: "屏幕取词",
-                            autoTranslate = false
+                            autoTranslate = true
                         )
                     } else {
                         val snapLeft = (params.x + view.width / 2) < dm.widthPixels / 2
@@ -620,11 +614,9 @@ class FloatingDockService : Service() {
         clipboardCheckRunnable?.let { mainHandler.removeCallbacks(it) }
         val runnable = Runnable {
             readClipboardViaFocusedProbe { clip ->
-                if (clip.isBlank() || clip.length > 2000) return@readClipboardViaFocusedProbe
-                if (!TextNormalizer.hasTranslatableEnglish(clip)) return@readClipboardViaFocusedProbe
-                if (clip == lastAutoPoppedClipboard) return@readClipboardViaFocusedProbe
-                lastAutoPoppedClipboard = clip
-                showQuickBubble(clip, sourceLabel, autoTranslate = false)
+                val fresh = app.clipboardAutoTrigger.consumeIfNew(clip)
+                    ?: return@readClipboardViaFocusedProbe
+                showQuickBubble(fresh, sourceLabel, autoTranslate = true)
             }
         }
         clipboardCheckRunnable = runnable
@@ -716,11 +708,6 @@ class FloatingDockService : Service() {
         val scrim = view.findViewById<View>(R.id.overlayScrim)
         val btnClose = view.findViewById<ImageButton>(R.id.btnCloseOverlay)
         val btnSettings = view.findViewById<ImageButton>(R.id.btnOpenSettings)
-        val clipboardBanner = view.findViewById<View>(R.id.clipboardBanner)
-        val tvClipboardPreview = view.findViewById<TextView>(R.id.tvClipboardPreview)
-        val btnClipTranslate = view.findViewById<TextView>(R.id.btnClipTranslate)
-        val btnClipSpeak = view.findViewById<TextView>(R.id.btnClipSpeak)
-        val btnClipDismiss = view.findViewById<TextView>(R.id.btnClipDismiss)
         val btnPasteTranslate = view.findViewById<TextView>(R.id.btnPasteTranslate)
         val etQuickInput = view.findViewById<EditText>(R.id.etQuickInput)
         val btnQuickSend = view.findViewById<TextView>(R.id.btnQuickSend)
@@ -728,8 +715,6 @@ class FloatingDockService : Service() {
         val chipAll = view.findViewById<TextView>(R.id.chipAll)
         val chipStarred = view.findViewById<TextView>(R.id.chipStarred)
         val rvEntries = view.findViewById<RecyclerView>(R.id.rvEntries)
-
-        activeClipSpeakBtn = btnClipSpeak
 
         val entriesAdapter = EntriesAdapter(
             onSpeak = { entry ->
@@ -785,8 +770,7 @@ class FloatingDockService : Service() {
                 Toast.makeText(this, "剪贴板里没有可翻译的文字", Toast.LENGTH_SHORT).show()
                 return@setOnClickListener
             }
-            clipboardBanner.visibility = View.GONE
-            dismissedBannerClipboard = clipText
+            app.clipboardAutoTrigger.markHandled(clipText)
             serviceScope.launch {
                 Toast.makeText(this@FloatingDockService, "正在翻译剪贴板内容…", Toast.LENGTH_SHORT).show()
                 app.captureAndTranslate(clipText, WordSource(app = "clipboard", label = "剪贴板"))
@@ -828,44 +812,19 @@ class FloatingDockService : Service() {
         runCatching { windowManager.addView(view, params) }
         refreshPanelList(app.store.getEntries())
 
-        // Once the focusable history panel attaches, automatically peek clipboard for newly copied English
+        // Once the focusable history panel attaches, auto-translate newly copied English immediately
         view.postDelayed({
             if (panelView !== view) return@postDelayed
-            val clip = readClipboardText()
-            if (clip.isNotBlank() &&
-                clip.length <= 2000 &&
-                TextNormalizer.hasTranslatableEnglish(clip) &&
-                clip != dismissedBannerClipboard
-            ) {
-                tvClipboardPreview.text = clip
-                clipboardBanner.visibility = View.VISIBLE
-                btnClipDismiss.setOnClickListener {
-                    dismissedBannerClipboard = clip
-                    clipboardBanner.visibility = View.GONE
-                }
-                btnClipTranslate.setOnClickListener {
-                    dismissedBannerClipboard = clip
-                    clipboardBanner.visibility = View.GONE
-                    serviceScope.launch {
-                        app.captureAndTranslate(clip, WordSource(app = "clipboard", label = "剪贴板"))
-                    }
-                }
-                btnClipSpeak.setOnClickListener {
-                    serviceScope.launch {
-                        app.speakText(CLIP_BANNER_SPEAK_TAG, clip) { msg ->
-                            Toast.makeText(this@FloatingDockService, msg, Toast.LENGTH_SHORT).show()
-                        }
-                    }
-                }
+            val freshClip = app.clipboardAutoTrigger.consumeIfNew(readClipboardText())
+                ?: return@postDelayed
+            serviceScope.launch {
+                app.captureAndTranslate(freshClip, WordSource(app = "clipboard", label = "剪贴板"))
+                rvEntries.scrollToPosition(0)
             }
         }, 140L)
     }
 
     private fun hideHistoryPanel() {
-        if (app.audioPlayer.isPlaying(CLIP_BANNER_SPEAK_TAG)) {
-            app.audioPlayer.stop()
-        }
-        activeClipSpeakBtn = null
         panelView?.let { v ->
             runCatching { windowManager.removeView(v) }
         }
@@ -899,6 +858,7 @@ class FloatingDockService : Service() {
     }
 
     private fun copyToClipboard(text: String) {
+        app.clipboardAutoTrigger.markHandled(text)
         val cm = getSystemService(CLIPBOARD_SERVICE) as ClipboardManager
         cm.setPrimaryClip(ClipData.newPlainText("WordDock", text))
     }

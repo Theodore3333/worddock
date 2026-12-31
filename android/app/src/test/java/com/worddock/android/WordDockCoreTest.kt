@@ -1,5 +1,6 @@
 package com.worddock.android
 
+import com.worddock.android.data.ClipboardAutoTrigger
 import com.worddock.android.data.TextNormalizer
 import com.worddock.android.data.WordDockStore
 import com.worddock.android.engine.EdgeTtsClient
@@ -142,5 +143,21 @@ class WordDockCoreTest {
             listOf(TextNodeCandidate("只有中文消息", area = 5_000L, depth = 4))
         )
         assertNull(none)
+    }
+
+    @Test
+    fun clipboardAutoTriggerConsumesNewEnglishOnceAndSkipsUrlsAndChinese() {
+        val trigger = ClipboardAutoTrigger()
+        assertEquals("serendipity", trigger.consumeIfNew("  serendipity  "))
+        // Same clipboard text must not re-trigger
+        assertNull(trigger.consumeIfNew("serendipity"))
+        // Non-English and bare URLs are ignored
+        assertNull(trigger.consumeIfNew("纯中文翻译结果"))
+        assertNull(trigger.consumeIfNew("https://x.com/user/status/123456"))
+        // New English phrase triggers immediately
+        assertEquals("quiet library", trigger.consumeIfNew("quiet   library"))
+        // Marking WordDock's own copied text prevents self-triggering
+        trigger.markHandled("self copied English")
+        assertNull(trigger.consumeIfNew("self copied English"))
     }
 }

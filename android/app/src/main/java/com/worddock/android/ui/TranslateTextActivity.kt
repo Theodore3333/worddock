@@ -86,6 +86,7 @@ class TranslateTextActivity : AppCompatActivity() {
         btnCopy.setOnClickListener {
             val trans = currentEntry?.translation.orEmpty()
             if (trans.isNotBlank()) {
+                app.clipboardAutoTrigger.markHandled(trans)
                 val cm = getSystemService(CLIPBOARD_SERVICE) as ClipboardManager
                 cm.setPrimaryClip(ClipData.newPlainText("WordDock", trans))
                 Toast.makeText(this, "已复制译文", Toast.LENGTH_SHORT).show()

@@ -1,6 +1,7 @@
 package com.worddock.android
 
 import android.app.Application
+import com.worddock.android.data.ClipboardAutoTrigger
 import com.worddock.android.data.WordDockStore
 import com.worddock.android.engine.TranslatorService
 import com.worddock.android.engine.TtsResult
@@ -25,6 +26,7 @@ class WordDockApp : Application() {
     lateinit var audioPlayer: WordDockAudioPlayer
         private set
 
+    val clipboardAutoTrigger = ClipboardAutoTrigger()
     val appScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
 
     override fun onCreate() {

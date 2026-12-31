@@ -20,6 +20,7 @@ import androidx.recyclerview.widget.LinearLayoutManager
 import androidx.recyclerview.widget.RecyclerView
 import com.worddock.android.R
 import com.worddock.android.WordDockApp
+import com.worddock.android.model.WordSource
 import com.worddock.android.overlay.FloatingDockService
 import com.worddock.android.overlay.WordDockAccessibilityService
 import kotlinx.coroutines.CoroutineScope
@@ -43,6 +44,7 @@ class MainActivity : AppCompatActivity() {
     private lateinit var btnEnableA11y: TextView
     private lateinit var tvHistoryCount: TextView
     private lateinit var tvEmpty: TextView
+    private lateinit var rvEntries: RecyclerView
     private lateinit var adapter: EntriesAdapter
 
     private val notifPermissionLauncher = registerForActivityResult(
@@ -65,7 +67,7 @@ class MainActivity : AppCompatActivity() {
         tvHistoryCount = findViewById(R.id.tvHistoryCount)
         tvEmpty = findViewById(R.id.tvMainEmpty)
         val btnSettings = findViewById<ImageButton>(R.id.btnMainSettings)
-        val rv = findViewById<RecyclerView>(R.id.rvMainEntries)
+        rvEntries = findViewById(R.id.rvMainEntries)
 
         adapter = EntriesAdapter(
             onSpeak = { entry ->
@@ -77,6 +79,7 @@ class MainActivity : AppCompatActivity() {
             },
             onStar = { entry -> app.store.toggleStar(entry.id) },
             onCopy = { entry ->
+                app.clipboardAutoTrigger.markHandled(entry.translation)
                 val cm = getSystemService(CLIPBOARD_SERVICE) as ClipboardManager
                 cm.setPrimaryClip(ClipData.newPlainText("WordDock", entry.translation))
                 Toast.makeText(this, "已复制译文", Toast.LENGTH_SHORT).show()
@@ -90,8 +93,8 @@ class MainActivity : AppCompatActivity() {
                 app.store.deleteEntry(entry.id)
             }
         )
-        rv.layoutManager = LinearLayoutManager(this)
-        rv.adapter = adapter
+        rvEntries.layoutManager = LinearLayoutManager(this)
+        rvEntries.adapter = adapter
 
         btnSettings.setOnClickListener {
             startActivity(Intent(this, SettingsActivity::class.java))
@@ -154,6 +157,20 @@ class MainActivity : AppCompatActivity() {
             FloatingDockService.start(this)
         }
         refreshStatusCards()
+    }
+
+    override fun onWindowFocusChanged(hasFocus: Boolean) {
+        super.onWindowFocusChanged(hasFocus)
+        if (!hasFocus) return
+        val cm = getSystemService(CLIPBOARD_SERVICE) as ClipboardManager
+        val clip = cm.primaryClip ?: return
+        if (clip.itemCount == 0) return
+        val raw = clip.getItemAt(0).coerceToText(this)
+        val fresh = app.clipboardAutoTrigger.consumeIfNew(raw) ?: return
+        scope.launch {
+            app.captureAndTranslate(fresh, WordSource(app = "clipboard", label = "剪贴板"))
+            rvEntries.scrollToPosition(0)
+        }
     }
 
     override fun onDestroy() {
