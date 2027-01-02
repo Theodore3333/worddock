@@ -1,6 +1,7 @@
 package com.worddock.android.engine
 
 import com.google.gson.JsonParser
+import com.worddock.android.data.LanguageRegistry
 import com.worddock.android.data.TextNormalizer
 import com.worddock.android.model.WordDockPresets
 import com.worddock.android.model.WordDockSettings
@@ -45,11 +46,43 @@ class TranslatorService(
             "只输出英文译文本身，不要解释、不要加引号、不要复述中文原文。"
         ).joinToString("\n")
 
-        fun resolveLangPair(text: String): String =
-            if (TextNormalizer.isChineseToEnglish(text)) "zh-CN|en" else "en|zh-CN"
+        fun resolveLangPair(text: String, sourceLang: String? = null, targetLang: String? = null): String {
+            val src = if (!sourceLang.isNullOrBlank()) {
+                LanguageRegistry.normalizeCode(sourceLang, LanguageRegistry.detectLanguage(text))
+            } else {
+                LanguageRegistry.detectLanguage(text)
+            }
+            val dst = if (!targetLang.isNullOrBlank()) {
+                LanguageRegistry.normalizeCode(targetLang, "en")
+            } else if (TextNormalizer.isChineseToEnglish(text)) {
+                "en"
+            } else {
+                "zh-CN"
+            }
+            val srcInfo = LanguageRegistry.getInfo(src)
+            val dstInfo = LanguageRegistry.getInfo(dst)
+            val effectiveSrc = if (srcInfo.mymemory == dstInfo.mymemory) {
+                if (dstInfo.mymemory == "en") "zh-CN" else "en"
+            } else {
+                srcInfo.mymemory
+            }
+            return "$effectiveSrc|${dstInfo.mymemory}"
+        }
 
-        fun resolveSystemPrompt(text: String): String =
-            if (TextNormalizer.isChineseToEnglish(text)) ZH_TO_EN_SYSTEM_PROMPT else SYSTEM_PROMPT
+        fun resolveSystemPrompt(text: String, targetLang: String? = null): String {
+            val dst = if (!targetLang.isNullOrBlank()) {
+                LanguageRegistry.normalizeCode(targetLang, "en")
+            } else if (TextNormalizer.isChineseToEnglish(text)) {
+                "en"
+            } else {
+                "zh-CN"
+            }
+            return when (dst) {
+                "zh-CN" -> SYSTEM_PROMPT
+                "en" -> ZH_TO_EN_SYSTEM_PROMPT
+                else -> LanguageRegistry.buildSystemPromptForTarget(dst)
+            }
+        }
 
         private val SENTENCE_REGEX = Regex("[^.!?;:。！？；：]+[.!?;:。！？；：]+[\"')\\]”’】）]*\\s*|[^.!?;:。！？；：]+$")
         private val FENCED_REGEX = Regex("^```(?:[a-zA-Z]+)?\\s*\\n([\\s\\S]*?)\\n```$")
@@ -142,7 +175,12 @@ class TranslatorService(
         }
     }
 
-    suspend fun translate(text: String, settings: WordDockSettings): String =
+    suspend fun translate(
+        text: String,
+        settings: WordDockSettings,
+        sourceLang: String? = null,
+        targetLang: String? = null
+    ): String =
         withContext(Dispatchers.IO) {
             val normalized = TextNormalizer.normalize(text)
             if (normalized.isEmpty()) {
@@ -152,13 +190,18 @@ class TranslatorService(
                 throw TranslationException("选中的文字过长，请分段翻译", "too_long")
             }
             when (settings.engine) {
-                WordEntry.ENGINE_FREE -> translateFree(normalized, settings.mymemoryEmail)
-                else -> translateAi(normalized, settings.engine, settings)
+                WordEntry.ENGINE_FREE -> translateFree(normalized, settings.mymemoryEmail, sourceLang, targetLang)
+                else -> translateAi(normalized, settings.engine, settings, targetLang)
             }
         }
 
-    private suspend fun translateFree(text: String, email: String): String {
-        val langPair = resolveLangPair(text)
+    private suspend fun translateFree(
+        text: String,
+        email: String,
+        sourceLang: String? = null,
+        targetLang: String? = null
+    ): String {
+        val langPair = resolveLangPair(text, sourceLang, targetLang)
         val paragraphs = text.split("\n")
         val out = mutableListOf<String>()
         for (paragraph in paragraphs) {
@@ -250,7 +293,12 @@ class TranslatorService(
         throw lastError ?: TranslationException("免费翻译暂时不可用，请稍后重试")
     }
 
-    private suspend fun translateAi(text: String, engine: String, settings: WordDockSettings): String {
+    private suspend fun translateAi(
+        text: String,
+        engine: String,
+        settings: WordDockSettings,
+        targetLang: String? = null
+    ): String {
         val label = WordDockPresets.ENGINE_LABELS[engine] ?: "AI"
         val cfg = settings.providerFor(engine)
         if (cfg.baseURL.isBlank() || cfg.model.isBlank()) {
@@ -266,7 +314,7 @@ class TranslatorService(
             "$normalizedBase/chat/completions"
         }
 
-        val systemPrompt = resolveSystemPrompt(text)
+        val systemPrompt = resolveSystemPrompt(text, targetLang)
         val payload = JSONObject().apply {
             put("model", cfg.model)
             put("stream", false)

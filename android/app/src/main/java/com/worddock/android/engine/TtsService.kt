@@ -5,6 +5,7 @@ import android.media.AudioAttributes
 import android.media.MediaPlayer
 import android.speech.tts.TextToSpeech
 import android.speech.tts.UtteranceProgressListener
+import com.worddock.android.data.LanguageRegistry
 import com.worddock.android.data.TextNormalizer
 import com.worddock.android.model.TtsSettings
 import com.worddock.android.model.WordDockPresets
@@ -24,8 +25,8 @@ import java.util.Locale
 import java.util.concurrent.TimeUnit
 
 sealed class TtsResult {
-    data class AudioFile(val file: File, val provider: String, val voice: String) : TtsResult()
-    data class SystemSpeech(val text: String, val rate: Float) : TtsResult()
+    data class AudioFile(val file: File, val provider: String, val voice: String, val bcp47: String = "en-US") : TtsResult()
+    data class SystemSpeech(val text: String, val rate: Float, val bcp47: String = "en-US") : TtsResult()
 }
 
 class TtsService(
@@ -38,7 +39,7 @@ class TtsService(
 ) {
     private val ttsCacheDir = File(cacheDir, "worddock-tts").apply { mkdirs() }
 
-    suspend fun synthesize(text: String, settings: WordDockSettings): TtsResult =
+    suspend fun synthesize(text: String, settings: WordDockSettings, langCode: String? = null): TtsResult =
         withContext(Dispatchers.IO) {
             val normalized = TextNormalizer.normalize(text)
             if (normalized.isEmpty()) throw TtsException("没有可朗读的文字", "empty")
@@ -46,27 +47,34 @@ class TtsService(
                 throw TtsException("选中文字过长，请缩短后再朗读", "too_long")
             }
 
+            val spokenLang = if (!langCode.isNullOrBlank()) {
+                LanguageRegistry.normalizeCode(langCode, LanguageRegistry.detectLanguage(normalized))
+            } else {
+                LanguageRegistry.detectLanguage(normalized)
+            }
+            val langInfo = LanguageRegistry.getInfo(spokenLang)
             val tts = settings.tts
             if (tts.engine == TtsSettings.TTS_SYSTEM) {
-                return@withContext TtsResult.SystemSpeech(normalized, tts.rate)
+                return@withContext TtsResult.SystemSpeech(normalized, tts.rate, langInfo.bcp47)
             }
 
             if (tts.engine == TtsSettings.TTS_EDGE) {
-                val key = "edge|${tts.edgeVoice}|${tts.rate}|$normalized"
+                val voice = LanguageRegistry.resolveEdgeVoiceForLang(spokenLang, tts.edgeVoice)
+                val key = "edge|$voice|${tts.rate}|$normalized"
                 val cached = cachedFileFor(key)
                 if (cached.exists() && cached.length() > 0) {
                     cached.setLastModified(System.currentTimeMillis())
-                    return@withContext TtsResult.AudioFile(cached, TtsSettings.TTS_EDGE, tts.edgeVoice)
+                    return@withContext TtsResult.AudioFile(cached, TtsSettings.TTS_EDGE, voice, langInfo.bcp47)
                 }
                 val chunks = TranslatorService.chunkParagraph(normalized, 800)
                 val out = ByteArrayOutputStream()
                 for (chunk in chunks) {
-                    out.write(edgeClient.synthesize(chunk, tts.edgeVoice, tts.rate))
+                    out.write(edgeClient.synthesize(chunk, voice, tts.rate))
                 }
                 val bytes = out.toByteArray()
                 if (bytes.isEmpty()) throw TtsException("免费神经语音未返回音频", "empty_audio")
                 writeCacheFile(cached, bytes)
-                return@withContext TtsResult.AudioFile(cached, TtsSettings.TTS_EDGE, tts.edgeVoice)
+                return@withContext TtsResult.AudioFile(cached, TtsSettings.TTS_EDGE, voice, langInfo.bcp47)
             }
 
             if (tts.engine == TtsSettings.TTS_OPENAI) {
@@ -78,14 +86,14 @@ class TtsService(
                 val cached = cachedFileFor(key)
                 if (cached.exists() && cached.length() > 0) {
                     cached.setLastModified(System.currentTimeMillis())
-                    return@withContext TtsResult.AudioFile(cached, TtsSettings.TTS_OPENAI, voice)
+                    return@withContext TtsResult.AudioFile(cached, TtsSettings.TTS_OPENAI, voice, langInfo.bcp47)
                 }
                 val bytes = requestOpenAiTts(normalized, baseURL, apiKey, model, voice, tts.rate)
                 writeCacheFile(cached, bytes)
-                return@withContext TtsResult.AudioFile(cached, TtsSettings.TTS_OPENAI, voice)
+                return@withContext TtsResult.AudioFile(cached, TtsSettings.TTS_OPENAI, voice, langInfo.bcp47)
             }
 
-            TtsResult.SystemSpeech(normalized, tts.rate)
+            TtsResult.SystemSpeech(normalized, tts.rate, langInfo.bcp47)
         }
 
     private fun requestOpenAiTts(
@@ -256,7 +264,13 @@ class WordDockAudioPlayer(context: Context) {
         }
     }
 
-    fun playSystemSpeech(tag: String, text: String, rate: Float, onError: (String) -> Unit = {}) {
+    fun playSystemSpeech(
+        tag: String,
+        text: String,
+        rate: Float,
+        bcp47: String = "en-US",
+        onError: (String) -> Unit = {}
+    ) {
         stop()
         val tts = systemTts
         if (tts == null || !systemTtsReady) {
@@ -265,6 +279,7 @@ class WordDockAudioPlayer(context: Context) {
         }
         currentTag = tag
         onStateChanged?.invoke(tag, true)
+        runCatching { tts.language = Locale.forLanguageTag(bcp47) }
         tts.setSpeechRate(rate.coerceIn(0.6f, 1.6f))
         tts.setOnUtteranceProgressListener(object : UtteranceProgressListener() {
             override fun onStart(utteranceId: String?) {}

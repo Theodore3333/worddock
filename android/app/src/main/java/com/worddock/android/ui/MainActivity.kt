@@ -11,10 +11,15 @@ import android.os.Bundle
 import android.provider.Settings
 import android.text.Editable
 import android.text.TextWatcher
+import android.view.Gravity
 import android.view.View
 import android.view.inputmethod.EditorInfo
+import android.widget.AdapterView
+import android.widget.ArrayAdapter
 import android.widget.EditText
 import android.widget.ImageButton
+import android.widget.LinearLayout
+import android.widget.Spinner
 import android.widget.TextView
 import android.widget.Toast
 import androidx.activity.result.contract.ActivityResultContracts
@@ -24,6 +29,7 @@ import androidx.recyclerview.widget.LinearLayoutManager
 import androidx.recyclerview.widget.RecyclerView
 import com.worddock.android.R
 import com.worddock.android.WordDockApp
+import com.worddock.android.data.LanguageRegistry
 import com.worddock.android.data.TextNormalizer
 import com.worddock.android.model.WordEntry
 import com.worddock.android.model.WordSource
@@ -41,6 +47,8 @@ class MainActivity : AppCompatActivity() {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private val app get() = WordDockApp.instance
 
+    private lateinit var cardLangSetup: View
+    private lateinit var langQuickPillsRow: LinearLayout
     private lateinit var tvStatusTitle: TextView
     private lateinit var tvStatusDesc: TextView
     private lateinit var btnFloatingToggle: TextView
@@ -52,10 +60,12 @@ class MainActivity : AppCompatActivity() {
     private lateinit var tvEmpty: TextView
     private lateinit var etMainSearch: EditText
     private lateinit var etMainQuickInput: EditText
+    private lateinit var spMainTargetLang: Spinner
     private lateinit var btnMainQuickSend: TextView
     private lateinit var rvEntries: RecyclerView
     private lateinit var adapter: EntriesAdapter
     private var mainSearchQuery = ""
+    private var selectedTargetLang = LanguageRegistry.DEFAULT_COMPOSE_TARGET_LANGUAGE
 
     private val notifPermissionLauncher = registerForActivityResult(
         ActivityResultContracts.RequestPermission()
@@ -67,6 +77,12 @@ class MainActivity : AppCompatActivity() {
         super.onCreate(savedInstanceState)
         setContentView(R.layout.activity_main)
 
+        cardLangSetup = findViewById(R.id.cardLangSetup)
+        langQuickPillsRow = findViewById(R.id.langQuickPillsRow)
+        findViewById<View>(R.id.btnDismissLangSetup).setOnClickListener {
+            app.store.updateSettings { it.copy(languageConfigured = true) }
+            cardLangSetup.visibility = View.GONE
+        }
         tvStatusTitle = findViewById(R.id.tvStatusTitle)
         tvStatusDesc = findViewById(R.id.tvStatusDesc)
         btnFloatingToggle = findViewById(R.id.btnFloatingToggle)
@@ -78,23 +94,30 @@ class MainActivity : AppCompatActivity() {
         tvEmpty = findViewById(R.id.tvMainEmpty)
         etMainSearch = findViewById(R.id.etMainSearch)
         etMainQuickInput = findViewById(R.id.etMainQuickInput)
+        spMainTargetLang = findViewById(R.id.spMainTargetLang)
         btnMainQuickSend = findViewById(R.id.btnMainQuickSend)
         val btnSettings = findViewById<ImageButton>(R.id.btnMainSettings)
         rvEntries = findViewById(R.id.rvMainEntries)
 
+        setupMainTargetSpinner()
+
         adapter = EntriesAdapter(
             onSpeak = { entry ->
-                val speakText = TextNormalizer.speakableEnglishFor(
+                val nativeLang = app.store.getSettings().nativeLanguage
+                val resolved = LanguageRegistry.resolveSpeakTarget(
                     entry.text,
                     entry.translation,
-                    entry.status == WordEntry.STATUS_DONE
+                    entry.sourceLang,
+                    entry.targetLang,
+                    entry.status == WordEntry.STATUS_DONE,
+                    nativeLang
                 )
-                if (speakText == null) {
-                    Toast.makeText(this@MainActivity, "英文译文生成后即可朗读", Toast.LENGTH_SHORT).show()
+                if (resolved == null) {
+                    Toast.makeText(this@MainActivity, "译文生成后即可朗读外语", Toast.LENGTH_SHORT).show()
                     return@EntriesAdapter
                 }
                 scope.launch {
-                    app.speakText(entry.id, speakText) { msg ->
+                    app.speakText(entry.id, resolved.first, langCode = resolved.second) { msg ->
                         Toast.makeText(this@MainActivity, msg, Toast.LENGTH_SHORT).show()
                     }
                 }
@@ -104,7 +127,11 @@ class MainActivity : AppCompatActivity() {
                 app.clipboardAutoTrigger.markHandled(entry.translation)
                 val cm = getSystemService(CLIPBOARD_SERVICE) as ClipboardManager
                 cm.setPrimaryClip(ClipData.newPlainText("WordDock", entry.translation))
-                val msg = if (TextNormalizer.isChineseToEnglish(entry.text)) "已复制英文" else "已复制译文"
+                val nativeLang = app.store.getSettings().nativeLanguage
+                val srcLang = entry.sourceLang.ifBlank { LanguageRegistry.detectLanguage(entry.text) }
+                val nativeSource = LanguageRegistry.sameFamily(srcLang, nativeLang)
+                val dstShort = entry.targetLang.takeIf { it.isNotBlank() }?.let { LanguageRegistry.getInfo(it).shortLabel }
+                val msg = if (nativeSource && dstShort != null) "已复制$dstShort" else "已复制译文"
                 Toast.makeText(this, msg, Toast.LENGTH_SHORT).show()
             },
             onRetry = { entry ->
@@ -160,18 +187,22 @@ class MainActivity : AppCompatActivity() {
 
         fun submitMainQuickInput() {
             val raw = TextNormalizer.normalize(etMainQuickInput.text)
-            if (raw.isEmpty() || (!TextNormalizer.hasChinese(raw) && !TextNormalizer.hasTranslatableEnglish(raw))) {
-                Toast.makeText(this, "请输入要翻译的中文或英文", Toast.LENGTH_SHORT).show()
+            if (raw.isEmpty() || !TextNormalizer.hasTranslatableText(raw)) {
+                Toast.makeText(this, "请输入要翻译的文字", Toast.LENGTH_SHORT).show()
                 return
             }
             etMainQuickInput.setText("")
-            val label = if (TextNormalizer.isChineseToEnglish(raw)) "中译英" else "手动查词"
+            val targetInfo = LanguageRegistry.getInfo(selectedTargetLang)
             if (mainSearchQuery.isNotEmpty()) {
                 mainSearchQuery = ""
                 etMainSearch.setText("")
             }
             scope.launch {
-                app.captureAndTranslate(raw, WordSource(app = "manual", label = label))
+                app.captureAndTranslate(
+                    raw,
+                    WordSource(app = "manual", label = "译为${targetInfo.shortLabel}"),
+                    targetLangOverride = selectedTargetLang
+                )
                 rvEntries.scrollToPosition(0)
             }
         }
@@ -181,16 +212,6 @@ class MainActivity : AppCompatActivity() {
             override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) {
                 mainSearchQuery = s?.toString().orEmpty()
                 renderMainList(app.store.getEntries())
-            }
-            override fun afterTextChanged(s: Editable?) {}
-        })
-
-        etMainQuickInput.addTextChangedListener(object : TextWatcher {
-            override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) {}
-            override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) {
-                val clean = TextNormalizer.normalize(s)
-                btnMainQuickSend.text =
-                    if (clean.isEmpty() || TextNormalizer.isChineseToEnglish(clean)) "译英文" else "译中文"
             }
             override fun afterTextChanged(s: Editable?) {}
         })
@@ -226,6 +247,8 @@ class MainActivity : AppCompatActivity() {
             FloatingDockService.start(this)
         }
         refreshStatusCards()
+        refreshLanguageBanner()
+        syncTargetSpinnerSelection()
     }
 
     override fun onWindowFocusChanged(hasFocus: Boolean) {
@@ -235,11 +258,90 @@ class MainActivity : AppCompatActivity() {
         val clip = cm.primaryClip ?: return
         if (clip.itemCount == 0) return
         val raw = clip.getItemAt(0).coerceToText(this)
-        val fresh = app.clipboardAutoTrigger.consumeIfNew(raw) ?: return
+        val nativeLang = app.store.getSettings().nativeLanguage
+        val fresh = app.clipboardAutoTrigger.consumeIfNew(raw, nativeLang) ?: return
         scope.launch {
             app.captureAndTranslate(fresh, WordSource(app = "clipboard", label = "剪贴板"))
             rvEntries.scrollToPosition(0)
         }
+    }
+
+    private fun setupMainTargetSpinner() {
+        val langs = LanguageRegistry.SUPPORTED_LANGUAGES
+        val spinnerAdapter = ArrayAdapter(
+            this,
+            android.R.layout.simple_spinner_dropdown_item,
+            langs.map { it.spinnerLabel() }
+        )
+        spMainTargetLang.adapter = spinnerAdapter
+        syncTargetSpinnerSelection()
+        spMainTargetLang.onItemSelectedListener = object : AdapterView.OnItemSelectedListener {
+            override fun onItemSelected(parent: AdapterView<*>?, v: View?, pos: Int, id: Long) {
+                val chosen = langs[pos].code
+                if (chosen != selectedTargetLang) {
+                    selectedTargetLang = chosen
+                    app.store.updateSettings { it.copy(composeTargetLanguage = chosen) }
+                }
+            }
+            override fun onNothingSelected(parent: AdapterView<*>?) {}
+        }
+    }
+
+    private fun syncTargetSpinnerSelection() {
+        val langs = LanguageRegistry.SUPPORTED_LANGUAGES
+        selectedTargetLang = app.store.getSettings().composeTargetLanguage
+        val idx = langs.indexOfFirst { it.code == selectedTargetLang }.coerceAtLeast(0)
+        if (spMainTargetLang.selectedItemPosition != idx) {
+            spMainTargetLang.setSelection(idx, false)
+        }
+    }
+
+    private fun refreshLanguageBanner() {
+        val settings = app.store.getSettings()
+        if (settings.languageConfigured) {
+            cardLangSetup.visibility = View.GONE
+            return
+        }
+        cardLangSetup.visibility = View.VISIBLE
+        langQuickPillsRow.removeAllViews()
+        val density = resources.displayMetrics.density
+        val quickCodes = listOf("zh-CN", "en", "ja", "ko", "es", "fr", "de")
+        for (code in quickCodes) {
+            val info = LanguageRegistry.getInfo(code)
+            val active = code == settings.nativeLanguage
+            val pill = TextView(this).apply {
+                text = info.name
+                textSize = 12f
+                gravity = Gravity.CENTER
+                setPadding((11 * density).toInt(), (5 * density).toInt(), (11 * density).toInt(), (5 * density).toInt())
+                setBackgroundResource(if (active) R.drawable.bg_chip_active else R.drawable.bg_chip_idle)
+                setTextColor(ContextCompat.getColor(this@MainActivity, if (active) R.color.wd_cream else R.color.wd_ink))
+                setOnClickListener {
+                    app.store.updateSettings {
+                        it.copy(nativeLanguage = code, languageConfigured = true)
+                    }
+                    Toast.makeText(this@MainActivity, "常用语言已设为 ${info.name}", Toast.LENGTH_SHORT).show()
+                    cardLangSetup.visibility = View.GONE
+                }
+            }
+            val lp = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.WRAP_CONTENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            ).apply { marginEnd = (6 * density).toInt() }
+            langQuickPillsRow.addView(pill, lp)
+        }
+        val morePill = TextView(this).apply {
+            text = "更多…"
+            textSize = 12f
+            gravity = Gravity.CENTER
+            setPadding((11 * density).toInt(), (5 * density).toInt(), (11 * density).toInt(), (5 * density).toInt())
+            setBackgroundResource(R.drawable.bg_chip_idle)
+            setTextColor(ContextCompat.getColor(this@MainActivity, R.color.wd_muted))
+            setOnClickListener {
+                startActivity(Intent(this@MainActivity, SettingsActivity::class.java))
+            }
+        }
+        langQuickPillsRow.addView(morePill)
     }
 
     override fun onDestroy() {

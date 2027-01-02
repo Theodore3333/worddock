@@ -69,6 +69,21 @@
       desc: '优先高质英语语音，完全离线、零网络请求'
     }
   ];
+  const DEFAULT_LANGUAGES = [
+    { code: 'zh-CN', name: '简体中文', shortLabel: '中文', bcp47: 'zh-CN' },
+    { code: 'en', name: 'English', shortLabel: '英语', bcp47: 'en-US' },
+    { code: 'ja', name: '日本語', shortLabel: '日语', bcp47: 'ja-JP' },
+    { code: 'es', name: 'Español', shortLabel: '西班牙语', bcp47: 'es-ES' },
+    { code: 'ko', name: '한국어', shortLabel: '韩语', bcp47: 'ko-KR' },
+    { code: 'fr', name: 'Français', shortLabel: '法语', bcp47: 'fr-FR' },
+    { code: 'de', name: 'Deutsch', shortLabel: '德语', bcp47: 'de-DE' },
+    { code: 'zh-TW', name: '繁體中文', shortLabel: '繁體中文', bcp47: 'zh-TW' },
+    { code: 'pt', name: 'Português', shortLabel: '葡萄牙语', bcp47: 'pt-BR' },
+    { code: 'ru', name: 'Русский', shortLabel: '俄语', bcp47: 'ru-RU' },
+    { code: 'it', name: 'Italiano', shortLabel: '意大利语', bcp47: 'it-IT' },
+    { code: 'ar', name: 'العربية', shortLabel: '阿拉伯语', bcp47: 'ar-SA' }
+  ];
+
   const DEFAULT_EDGE_VOICES = [
     { id: 'en-US-EmmaMultilingualNeural', label: 'Emma · 美式女声（推荐）' },
     { id: 'en-US-AndrewMultilingualNeural', label: 'Andrew · 美式男声' },
@@ -353,6 +368,43 @@
     return TTS_ENGINE_LABELS[engine] || '朗读语音';
   }
 
+  function languagesList() {
+    const list = state.meta && state.meta.languages;
+    return Array.isArray(list) && list.length ? list : DEFAULT_LANGUAGES;
+  }
+
+  function languageInfo(code) {
+    const list = languagesList();
+    return list.find((l) => l.code === code) || list[1] || DEFAULT_LANGUAGES[1];
+  }
+
+  function sameLangFamily(a, b) {
+    if (!a || !b) return false;
+    if (a === b) return true;
+    return a.startsWith('zh') && b.startsWith('zh');
+  }
+
+  function detectClientLanguage(text) {
+    const raw = String(text || '').trim();
+    if (!raw) return 'en';
+    if (/[\u3040-\u309f\u30a0-\u30ff]/.test(raw)) return 'ja';
+    if (/[\uac00-\ud7af\u1100-\u11ff]/.test(raw)) return 'ko';
+    if (/[\u0600-\u06ff]/.test(raw)) return 'ar';
+    if (/[\u0400-\u04ff]/.test(raw)) return 'ru';
+    const zh = raw.match(/[\u4e00-\u9fff]/g);
+    if (zh && zh.length) {
+      const en = raw.match(/[A-Za-z]/g);
+      if (zh.length * 3 >= (en ? en.length : 0)) return 'zh-CN';
+    }
+    return 'en';
+  }
+
+  function isEntryNativeSource(entry) {
+    const nativeLang = (state.settings && state.settings.nativeLanguage) || 'zh-CN';
+    const src = (entry && entry.sourceLang) || detectClientLanguage(entry && entry.text);
+    return sameLangFamily(src, nativeLang);
+  }
+
   function edgeVoicesList() {
     const list = state.meta && state.meta.ttsVoices && state.meta.ttsVoices.edge;
     return Array.isArray(list) && list.length ? list : DEFAULT_EDGE_VOICES;
@@ -539,7 +591,21 @@
     }
   }
 
-  function playWithBrowserSpeech(text, rate, seq, onDone, onError) {
+  function pickBrowserVoiceForLang(voices, langTag = 'en-US') {
+    const list = Array.isArray(voices) ? voices : [];
+    const base = String(langTag || 'en-US').toLowerCase().split(/[-_]/)[0];
+    if (base === 'en') return pickBrowserEnglishVoice(list);
+    const exact = list.find(
+      (v) => v && typeof v.lang === 'string' && v.lang.toLowerCase() === String(langTag).toLowerCase()
+    );
+    if (exact) return exact;
+    const sameBase = list.find(
+      (v) => v && typeof v.lang === 'string' && v.lang.toLowerCase().startsWith(base)
+    );
+    return sameBase || pickBrowserEnglishVoice(list);
+  }
+
+  function playWithBrowserSpeech(text, rate, seq, onDone, onError, langTag = 'en-US') {
     if (!supportsBrowserSpeech()) {
       onError('当前环境不支持浏览器语音朗读');
       return;
@@ -550,9 +616,9 @@
       /* ignore */
     }
     const voices = window.speechSynthesis.getVoices() || [];
-    const voice = pickBrowserEnglishVoice(voices);
+    const voice = pickBrowserVoiceForLang(voices, langTag);
     const utterance = new SpeechSynthesisUtterance(text);
-    utterance.lang = voice && voice.lang ? voice.lang : 'en-US';
+    utterance.lang = (voice && voice.lang) || langTag || 'en-US';
     utterance.rate = Number.isFinite(Number(rate)) ? Number(rate) : 1.0;
     utterance.pitch = 1;
     if (voice) utterance.voice = voice;
@@ -645,13 +711,18 @@
     const entry = getEntry(id);
     if (!entry || !entry.text) return;
 
-    const zhToEn = isChineseToEnglishText(entry.text);
+    const nativeSource = isEntryNativeSource(entry);
     const speakText =
-      zhToEn && entry.status === 'done' && entry.translation
+      nativeSource && entry.status === 'done' && entry.translation
         ? entry.translation
         : entry.text;
-    if (zhToEn && (entry.status !== 'done' || !entry.translation)) {
-      showToast('英文译文生成后即可朗读');
+    const speakLang = nativeSource
+      ? (entry.targetLang || detectClientLanguage(entry.translation))
+      : (entry.sourceLang || detectClientLanguage(entry.text));
+    const speakBcp47 = languageInfo(speakLang).bcp47;
+
+    if (nativeSource && (entry.status !== 'done' || !entry.translation)) {
+      showToast('译文生成后即可朗读外语发音');
       return;
     }
 
@@ -667,7 +738,7 @@
     updateEntrySpeakButtons();
 
     try {
-      const result = await api.synthesizeSpeech({ text: speakText });
+      const result = await api.synthesizeSpeech({ text: speakText, lang: speakLang });
       if (seq !== speechSeq) return;
 
       if (result && result.ok && result.mode === 'audio' && result.audioBase64) {
@@ -683,7 +754,7 @@
               1.0;
             speechTargetId = id;
             playWithBrowserSpeech(speakText, rate, seq, null, (err) =>
-              showToast(err, { error: true })
+              showToast(err, { error: true }), result.lang || speakBcp47
             );
           }
         );
@@ -692,7 +763,7 @@
 
       if (result && result.ok && result.mode === 'browser') {
         playWithBrowserSpeech(speakText, result.rate, seq, null, (err) =>
-          showToast(err, { error: true })
+          showToast(err, { error: true }), result.lang || speakBcp47
         );
         return;
       }
@@ -704,14 +775,14 @@
         `${(result && result.error) || '在线语音暂不可用'}，已回退浏览器语音`
       );
       playWithBrowserSpeech(speakText, fallbackRate, seq, null, (err) =>
-        showToast(err, { error: true })
+        showToast(err, { error: true }), speakBcp47
       );
     } catch {
       if (seq !== speechSeq) return;
       const fallbackRate =
         (state.settings && state.settings.tts && state.settings.tts.rate) || 1.0;
       playWithBrowserSpeech(speakText, fallbackRate, seq, null, (err) =>
-        showToast(err, { error: true })
+        showToast(err, { error: true }), speakBcp47
       );
     }
   }
@@ -933,10 +1004,11 @@
   }
 
   function entryMarkup(entry) {
-    const zhToEn = isChineseToEnglishText(entry.text);
+    const nativeSource = isEntryNativeSource(entry);
+    const targetInfo = entry.targetLang ? languageInfo(entry.targetLang) : null;
     const classes = ['entry'];
-    if (zhToEn) classes.push('is-zh-to-en');
-    if (isWordText(entry.text)) classes.push('is-word');
+    if (nativeSource) classes.push('is-zh-to-en');
+    if (!nativeSource && isWordText(entry.text)) classes.push('is-word');
     if (entry.status === 'pending') classes.push('is-pending');
     if (entry.status === 'error') classes.push('is-error');
     if (state.freshIds.has(entry.id)) classes.push('is-new');
@@ -958,12 +1030,14 @@
         </button>
       `;
     } else {
-      sourceMarkup = `<span class="source-plain">${escapeHtml(source.domain || source.title || '本地')}</span>`;
+      const fallbackTag = targetInfo ? `译为${targetInfo.shortLabel}` : '本地';
+      sourceMarkup = `<span class="source-plain">${escapeHtml(source.domain || source.title || fallbackTag)}</span>`;
     }
 
     let translationMarkup;
     if (entry.status === 'done') {
-      translationMarkup = `<div class="entry-translation" lang="${zhToEn ? 'en' : 'zh-CN'}">${escapeHtml(entry.translation)}</div>`;
+      const transLangAttr = (targetInfo && targetInfo.bcp47) || (nativeSource ? 'en' : 'zh-CN');
+      translationMarkup = `<div class="entry-translation" lang="${escapeHtml(transLangAttr)}">${escapeHtml(entry.translation)}</div>`;
     } else if (entry.status === 'pending') {
       translationMarkup = `
         <div class="entry-translation is-pending" aria-label="正在翻译">
@@ -986,15 +1060,15 @@
       ? '停止朗读'
       : isSpeakLoading
         ? '正在合成语音…'
-        : zhToEn
-          ? '朗读英文'
+        : nativeSource
+          ? `朗读${targetInfo ? targetInfo.shortLabel : '外语'}`
           : '朗读原文';
-    const copyLabel = zhToEn ? '复制英文' : '复制译文';
+    const copyLabel = targetInfo && nativeSource ? `复制${targetInfo.shortLabel}` : '复制译文';
 
-    const speakButton = `<button type="button" class="mini-btn speak-btn${isSpeaking ? ' is-speaking' : ''}${isSpeakLoading ? ' is-loading' : ''}" data-action="speak" title="${speakLabel}" aria-label="${speakLabel}" aria-pressed="${isSpeaking || isSpeakLoading ? 'true' : 'false'}">${isSpeaking ? icon('stop', 13) : isSpeakLoading ? '<span class="spinner" aria-hidden="true"></span>' : icon('volume', 15)}</button>`;
+    const speakButton = `<button type="button" class="mini-btn speak-btn${isSpeaking ? ' is-speaking' : ''}${isSpeakLoading ? ' is-loading' : ''}" data-action="speak" title="${escapeHtml(speakLabel)}" aria-label="${escapeHtml(speakLabel)}" aria-pressed="${isSpeaking || isSpeakLoading ? 'true' : 'false'}">${isSpeaking ? icon('stop', 13) : isSpeakLoading ? '<span class="spinner" aria-hidden="true"></span>' : icon('volume', 15)}</button>`;
     const copyButton =
       entry.status === 'done'
-        ? `<button type="button" class="mini-btn" data-action="copy" title="${copyLabel}" aria-label="${copyLabel}">${icon('copy', 15)}</button>`
+        ? `<button type="button" class="mini-btn" data-action="copy" title="${escapeHtml(copyLabel)}" aria-label="${escapeHtml(copyLabel)}">${icon('copy', 15)}</button>`
         : '';
     const retryButton =
       entry.status === 'error'
@@ -1002,10 +1076,11 @@
         : '';
     const deleteButton = `<button type="button" class="mini-btn" data-action="delete" title="删除" aria-label="删除">${icon('trash', 15)}</button>`;
 
+    const origLangAttr = entry.sourceLang ? languageInfo(entry.sourceLang).bcp47 : (nativeSource ? 'zh-CN' : 'en');
     return `
       <article class="${classes.join(' ')}" data-id="${escapeHtml(entry.id)}">
         <div class="entry-head">
-          <p class="entry-text" lang="${zhToEn ? 'zh-CN' : 'en'}">${escapeHtml(entry.text)}</p>
+          <p class="entry-text" lang="${escapeHtml(origLangAttr)}">${escapeHtml(entry.text)}</p>
           <button type="button" class="mini-btn star-btn${starred ? ' is-on' : ''}" data-action="star" title="${starred ? '取消收藏' : '收藏'}" aria-label="${starred ? '取消收藏' : '收藏'}" aria-pressed="${starred ? 'true' : 'false'}">
             ${icon('star', 16)}
           </button>
@@ -1083,18 +1158,65 @@
     input.style.overflowY = input.scrollHeight > maxHeight ? 'auto' : 'hidden';
   }
 
+  function languageSetupBannerMarkup() {
+    if (!state.settings || state.settings.languageConfigured) return '';
+    const currentNative = state.settings.nativeLanguage || 'zh-CN';
+    const quickCodes = ['zh-CN', 'en', 'ja', 'ko', 'es', 'fr', 'de'];
+    const pills = quickCodes
+      .map((code) => {
+        const info = languageInfo(code);
+        return `<button type="button" class="lang-pill${code === currentNative ? ' is-active' : ''}" data-action="pick-native-lang" data-lang="${escapeHtml(code)}">${escapeHtml(info.name)}</button>`;
+      })
+      .join('');
+    return `
+      <div class="lang-setup-banner" id="langSetupBanner">
+        <div class="lang-setup-head">
+          <span>选择你的常用语言 · My Language</span>
+          <button type="button" class="lang-setup-close" data-action="dismiss-lang-banner" title="稍后在设置中修改" aria-label="关闭">×</button>
+        </div>
+        <div class="lang-setup-pills">
+          ${pills}
+          <button type="button" class="lang-pill is-more" data-action="open-settings">更多…</button>
+        </div>
+      </div>
+    `;
+  }
+
+  function targetLangOptionsMarkup(selectedCode) {
+    return languagesList()
+      .map((lang) => {
+        const label =
+          lang.name === lang.shortLabel
+            ? lang.name
+            : `${lang.name} · ${lang.shortLabel}`;
+        return `<option value="${escapeHtml(lang.code)}"${lang.code === selectedCode ? ' selected' : ''}>${escapeHtml(label)}</option>`;
+      })
+      .join('');
+  }
+
   function renderListView() {
+    const composeTarget =
+      (state.settings && state.settings.composeTargetLanguage) || 'en';
     viewEl.innerHTML = `
       <div class="list-view">
         <div class="list-toolbar">
+          ${languageSetupBannerMarkup()}
           <div class="search-wrap">
             <span class="search-icon" aria-hidden="true">${icon('search', 15)}</span>
-            <input id="searchInput" class="search-input" type="search" placeholder="搜索英文、中文或译文" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" aria-label="搜索单词本">
+            <input id="searchInput" class="search-input" type="search" placeholder="搜索历史原文、译文或来源" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" aria-label="搜索单词本">
             <button type="button" class="search-clear" data-action="clear-search" title="清除搜索" aria-label="清除搜索" hidden>${icon('close', 13)}</button>
           </div>
           <form id="quickTranslateForm" class="quick-translate-form" autocomplete="off">
-            <textarea id="quickTranslateInput" class="quick-translate-input" rows="1" placeholder="输入或粘贴中文译成英文（也支持英文译中文）" autocomplete="off" spellcheck="false" aria-label="输入中文翻译为英文"></textarea>
-            <button type="submit" id="quickTranslateBtn" class="quick-translate-btn">译英文</button>
+            <textarea id="quickTranslateInput" class="quick-translate-input" rows="1" placeholder="输入或粘贴任意语言，一键翻译为目标语言…" autocomplete="off" spellcheck="false" aria-label="输入任意语言翻译"></textarea>
+            <div class="quick-translate-controls">
+              <label class="quick-lang-wrap" for="quickTargetLang" title="选择翻译目标语言">
+                <span class="quick-lang-arrow" aria-hidden="true">→</span>
+                <select id="quickTargetLang" class="quick-lang-select" aria-label="目标语言">
+                  ${targetLangOptionsMarkup(composeTarget)}
+                </select>
+              </label>
+              <button type="submit" id="quickTranslateBtn" class="quick-translate-btn">翻译</button>
+            </div>
           </form>
           <div class="toolbar-row" hidden>
             <div class="chips" role="group" aria-label="筛选">
@@ -1379,8 +1501,30 @@
       <div class="pane settings-pane" id="settingsPane">
         <section class="section">
           <div class="section-heading">
-            <span class="section-title">翻译引擎</span>
+            <span class="section-title">语言设置 · Languages</span>
             <span id="saveStatus" class="save-status"><span class="save-dot"></span><span id="saveStatusText">已保存</span></span>
+          </div>
+          <div class="form-card">
+            <div class="field">
+              <label class="field-label" for="nativeLanguageSelect">我的常用语言 / My Language</label>
+              <select id="nativeLanguageSelect" class="text-input select-input" data-field="nativeLanguage">
+                ${targetLangOptionsMarkup(settingsDraft.nativeLanguage || 'zh-CN')}
+              </select>
+              <span class="hint">划选或抓取其他国家文字时，将自动翻译成此语言，并朗读原外语发音。</span>
+            </div>
+            <div class="field">
+              <label class="field-label" for="composeTargetSelect">输入框默认译为 / Compose Target</label>
+              <select id="composeTargetSelect" class="text-input select-input" data-field="composeTargetLanguage">
+                ${targetLangOptionsMarkup(settingsDraft.composeTargetLanguage || 'en')}
+              </select>
+              <span class="hint">在输入框输入任意语言时默认翻译为此语言（默认英语，随时可在输入框旁切换）。</span>
+            </div>
+          </div>
+        </section>
+
+        <section class="section">
+          <div class="section-heading">
+            <span class="section-title">翻译引擎</span>
           </div>
           <div class="engine-options" id="engineOptions"></div>
           <div class="form-card" id="engineFields"></div>
@@ -1512,6 +1656,15 @@
 
     if (field === 'mymemoryEmail') {
       settingsDraft.mymemoryEmail = input.value;
+      return;
+    }
+    if (field === 'nativeLanguage') {
+      settingsDraft.nativeLanguage = input.value;
+      settingsDraft.languageConfigured = true;
+      return;
+    }
+    if (field === 'composeTargetLanguage') {
+      settingsDraft.composeTargetLanguage = input.value;
       return;
     }
     if (provider && prop) {
@@ -2204,26 +2357,38 @@
   function handleCopy(id) {
     const entry = getEntry(id);
     if (!entry || !entry.translation) return;
-    const zhToEn = isChineseToEnglishText(entry.text);
+    const targetInfo = entry.targetLang ? languageInfo(entry.targetLang) : null;
+    const nativeSource = isEntryNativeSource(entry);
     api
       .copyText(entry.translation)
-      .then(() => showToast(zhToEn ? '已复制英文' : '已复制译文'))
+      .then(() =>
+        showToast(
+          nativeSource && targetInfo
+            ? `已复制${targetInfo.shortLabel}`
+            : '已复制译文'
+        )
+      )
       .catch(reportError);
   }
 
   async function handleQuickTranslateSubmit(event) {
     event.preventDefault();
     const input = viewEl.querySelector('#quickTranslateInput');
+    const targetSelect = viewEl.querySelector('#quickTargetLang');
     const button = viewEl.querySelector('#quickTranslateBtn');
     if (!input) return;
     const raw = (input.value || '').trim();
     if (!raw) {
       input.focus();
-      showToast('请输入要翻译的中文或英文');
+      showToast('请输入要翻译的内容');
       return;
     }
     if (button && button.disabled) return;
 
+    const targetLang =
+      (targetSelect && targetSelect.value) ||
+      (state.settings && state.settings.composeTargetLanguage) ||
+      'en';
     const prevText = raw;
     input.value = '';
     autoResizeQuickInput(input);
@@ -2239,7 +2404,7 @@
     if (scroller) scroller.scrollTop = 0;
 
     try {
-      await api.translateManual(prevText);
+      await api.translateManual({ text: prevText, targetLang });
       const nextScroller = viewEl.querySelector('#listScroll');
       if (nextScroller) nextScroller.scrollTop = 0;
     } catch (error) {
@@ -2249,9 +2414,7 @@
     } finally {
       if (button) {
         button.disabled = false;
-        const currentVal = (input.value || '').trim();
-        button.textContent =
-          !currentVal || isChineseToEnglishText(currentVal) ? '译英文' : '译中文';
+        button.textContent = '翻译';
       }
       input.focus();
     }
@@ -2366,6 +2529,38 @@
       case 'clear-filters':
         clearFilters();
         break;
+      case 'pick-native-lang': {
+        const chosen = target.getAttribute('data-lang');
+        if (!chosen) return;
+        const nextCompose =
+          chosen === 'en'
+            ? (state.settings && state.settings.composeTargetLanguage !== 'en'
+                ? state.settings.composeTargetLanguage
+                : 'en')
+            : 'en';
+        api
+          .updateSettings({
+            nativeLanguage: chosen,
+            composeTargetLanguage: nextCompose,
+            languageConfigured: true
+          })
+          .then(() => {
+            const info = languageInfo(chosen);
+            showToast(`常用语言已设为 ${info.name}`);
+            if (state.view === 'list') renderListView();
+          })
+          .catch(reportError);
+        break;
+      }
+      case 'dismiss-lang-banner':
+        api
+          .updateSettings({ languageConfigured: true })
+          .then(() => {
+            const banner = viewEl.querySelector('#langSetupBanner');
+            if (banner) banner.remove();
+          })
+          .catch(reportError);
+        break;
       case 'star':
         if (entryId) api.toggleStar(entryId).catch(reportError);
         break;
@@ -2476,11 +2671,6 @@
 
     if (state.view === 'list' && target.id === 'quickTranslateInput') {
       autoResizeQuickInput(target);
-      const btn = viewEl.querySelector('#quickTranslateBtn');
-      if (btn && !btn.disabled) {
-        const val = (target.value || '').trim();
-        btn.textContent = !val || isChineseToEnglishText(val) ? '译英文' : '译中文';
-      }
       return;
     }
 
@@ -2501,6 +2691,15 @@
   function handleViewChange(event) {
     const target = event.target;
     if (!(target instanceof Element)) return;
+
+    if (state.view === 'list' && target.id === 'quickTargetLang') {
+      const nextTarget = target.value;
+      api
+        .updateSettings({ composeTargetLanguage: nextTarget })
+        .catch(reportError);
+      return;
+    }
+
     if (state.view !== 'settings' || !settingsDraft) return;
 
     if (target.matches('input[name="engine"]')) {

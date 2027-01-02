@@ -1,8 +1,14 @@
 'use strict';
 
+const {
+  DEFAULT_NATIVE_LANGUAGE,
+  DEFAULT_COMPOSE_TARGET_LANGUAGE,
+  normalizeLanguageCode
+} = require('./languages');
+
 const APP_NAME = '词坞';
 const APP_SLUG = 'WordDock';
-const APP_VERSION = '1.0.4';
+const APP_VERSION = '1.1.0';
 
 const DEFAULT_WIDTH = 392;
 const MIN_WIDTH = 320;
@@ -92,6 +98,9 @@ const DEFAULT_SETTINGS = {
     }
   },
   mymemoryEmail: '',
+  nativeLanguage: DEFAULT_NATIVE_LANGUAGE,
+  composeTargetLanguage: DEFAULT_COMPOSE_TARGET_LANGUAGE,
+  languageConfigured: false,
   tts: DEFAULT_TTS_SETTINGS,
   displayId: null
 };
@@ -173,6 +182,15 @@ function normalizeSettings(input) {
     engine: ENGINE_IDS.includes(raw.engine) ? raw.engine : 'free',
     providers,
     mymemoryEmail: cleanString(raw.mymemoryEmail),
+    nativeLanguage: normalizeLanguageCode(
+      raw.nativeLanguage,
+      DEFAULT_NATIVE_LANGUAGE
+    ),
+    composeTargetLanguage: normalizeLanguageCode(
+      raw.composeTargetLanguage,
+      DEFAULT_COMPOSE_TARGET_LANGUAGE
+    ),
+    languageConfigured: raw.languageConfigured === true,
     tts: normalizeTtsSettings(raw.tts),
     displayId
   };
@@ -188,6 +206,15 @@ function mergeUserSettings(current, patch) {
   if (safePatch.engine !== undefined) next.engine = safePatch.engine;
   if (safePatch.mymemoryEmail !== undefined) {
     next.mymemoryEmail = safePatch.mymemoryEmail;
+  }
+  if (safePatch.nativeLanguage !== undefined) {
+    next.nativeLanguage = safePatch.nativeLanguage;
+  }
+  if (safePatch.composeTargetLanguage !== undefined) {
+    next.composeTargetLanguage = safePatch.composeTargetLanguage;
+  }
+  if (safePatch.languageConfigured !== undefined) {
+    next.languageConfigured = safePatch.languageConfigured === true;
   }
   if (safePatch.providers && typeof safePatch.providers === 'object') {
     next.providers = {};

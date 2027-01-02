@@ -9,6 +9,8 @@ import android.widget.TextView
 import androidx.core.content.ContextCompat
 import androidx.recyclerview.widget.RecyclerView
 import com.worddock.android.R
+import com.worddock.android.WordDockApp
+import com.worddock.android.data.LanguageRegistry
 import com.worddock.android.data.TextNormalizer
 import com.worddock.android.model.WordDockPresets
 import com.worddock.android.model.WordEntry
@@ -57,9 +59,11 @@ class EntriesAdapter(
         val entry = items[position]
         val ctx = holder.itemView.context
 
-        val zhToEn = TextNormalizer.isChineseToEnglish(entry.text)
+        val nativeLang = WordDockApp.instance.store.getSettings().nativeLanguage
+        val srcLang = entry.sourceLang.ifBlank { LanguageRegistry.detectLanguage(entry.text) }
+        val nativeSource = LanguageRegistry.sameFamily(srcLang, nativeLang)
         holder.tvOriginal.text = entry.text
-        if (zhToEn) {
+        if (nativeSource) {
             holder.tvOriginal.typeface = Typeface.DEFAULT_BOLD
             holder.tvOriginal.textSize = 15f
         } else {
@@ -70,7 +74,7 @@ class EntriesAdapter(
         when (entry.status) {
             WordEntry.STATUS_DONE -> {
                 holder.tvTranslation.text = entry.translation
-                if (zhToEn) {
+                if (nativeSource) {
                     holder.tvTranslation.typeface = Typeface.SERIF
                     holder.tvTranslation.textSize = 15.5f
                     holder.tvTranslation.setTextColor(ContextCompat.getColor(ctx, R.color.wd_ink))
@@ -79,7 +83,8 @@ class EntriesAdapter(
                     holder.tvTranslation.textSize = 13.5f
                     holder.tvTranslation.setTextColor(ContextCompat.getColor(ctx, R.color.wd_ink_soft))
                 }
-                holder.btnCopy.contentDescription = if (zhToEn) "复制英文" else "复制译文"
+                val dstShort = entry.targetLang.takeIf { it.isNotBlank() }?.let { LanguageRegistry.getInfo(it).shortLabel }
+                holder.btnCopy.contentDescription = if (nativeSource && dstShort != null) "复制$dstShort" else "复制译文"
                 holder.btnCopy.visibility = View.VISIBLE
                 holder.btnRetry.visibility = View.GONE
             }

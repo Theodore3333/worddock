@@ -2,8 +2,8 @@
   "manifest_version": 3,
   "name": "词坞 · 划词翻译",
   "short_name": "词坞",
-  "version": "1.0.4",
-  "description": "选中或复制英文或中文，可朗读或发送到词坞自动中英互译并入本。",
+  "version": "1.1.0",
+  "description": "选中或复制任意语言文字，可神经网络朗读或发送到词坞自动翻译为常用语言并入本。",
   "icons": {
     "16": "icons/icon16.png",
     "32": "icons/icon32.png",

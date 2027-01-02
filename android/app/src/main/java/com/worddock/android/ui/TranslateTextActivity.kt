@@ -13,6 +13,7 @@ import android.widget.Toast
 import androidx.appcompat.app.AppCompatActivity
 import com.worddock.android.R
 import com.worddock.android.WordDockApp
+import com.worddock.android.data.LanguageRegistry
 import com.worddock.android.data.TextNormalizer
 import com.worddock.android.model.WordEntry
 import com.worddock.android.model.WordSource
@@ -68,30 +69,37 @@ class TranslateTextActivity : AppCompatActivity() {
         scrim.setOnClickListener { finish() }
         btnClose.setOnClickListener { finish() }
 
-        val zhToEn = TextNormalizer.isChineseToEnglish(selectedText)
+        val settings = app.store.getSettings()
+        val (srcLang, dstLang) = LanguageRegistry.resolveCaptureTargetLanguage(selectedText, settings)
+        val nativeSource = LanguageRegistry.sameFamily(srcLang, settings.nativeLanguage)
+        val dstInfo = LanguageRegistry.getInfo(dstLang)
         val speakTag = "popup-translate"
-        if (zhToEn) {
-            btnCopy.text = "复制英文"
-            btnSpeak.text = "🔊 朗读英文"
+        val idleSpeakLabel = if (nativeSource) "🔊 朗读${dstInfo.shortLabel}" else "🔊 朗读原文"
+        if (nativeSource) {
+            btnCopy.text = "复制${dstInfo.shortLabel}"
+            btnSpeak.text = idleSpeakLabel
         }
         app.audioPlayer.setStateListener { tag, _ ->
             runOnUiThread {
-                btnSpeak.text = if (tag == speakTag) "⏹ 停止朗读" else if (zhToEn) "🔊 朗读英文" else "🔊 朗读原文"
+                btnSpeak.text = if (tag == speakTag) "⏹ 停止朗读" else idleSpeakLabel
             }
         }
 
         btnSpeak.setOnClickListener {
-            val speakTarget = TextNormalizer.speakableEnglishFor(
+            val resolved = LanguageRegistry.resolveSpeakTarget(
                 selectedText,
                 currentEntry?.translation.orEmpty(),
-                currentEntry?.status == WordEntry.STATUS_DONE
+                srcLang,
+                dstLang,
+                currentEntry?.status == WordEntry.STATUS_DONE,
+                settings.nativeLanguage
             )
-            if (speakTarget == null) {
-                Toast.makeText(this@TranslateTextActivity, "英文译文生成后即可朗读", Toast.LENGTH_SHORT).show()
+            if (resolved == null) {
+                Toast.makeText(this@TranslateTextActivity, "译文生成后即可朗读外语", Toast.LENGTH_SHORT).show()
                 return@setOnClickListener
             }
             scope.launch {
-                app.speakText(speakTag, speakTarget) { msg ->
+                app.speakText(speakTag, resolved.first, langCode = resolved.second) { msg ->
                     Toast.makeText(this@TranslateTextActivity, msg, Toast.LENGTH_SHORT).show()
                 }
             }
@@ -103,7 +111,7 @@ class TranslateTextActivity : AppCompatActivity() {
                 app.clipboardAutoTrigger.markHandled(trans)
                 val cm = getSystemService(CLIPBOARD_SERVICE) as ClipboardManager
                 cm.setPrimaryClip(ClipData.newPlainText("WordDock", trans))
-                Toast.makeText(this, if (zhToEn) "已复制英文" else "已复制译文", Toast.LENGTH_SHORT).show()
+                Toast.makeText(this, if (nativeSource) "已复制${dstInfo.shortLabel}" else "已复制译文", Toast.LENGTH_SHORT).show()
             }
         }
 

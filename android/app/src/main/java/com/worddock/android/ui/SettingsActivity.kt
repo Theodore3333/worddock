@@ -14,6 +14,7 @@ import android.widget.Toast
 import androidx.appcompat.app.AppCompatActivity
 import com.worddock.android.R
 import com.worddock.android.WordDockApp
+import com.worddock.android.data.LanguageRegistry
 import com.worddock.android.model.OpenAiTtsConfig
 import com.worddock.android.model.ProviderConfig
 import com.worddock.android.model.TtsSettings
@@ -33,6 +34,8 @@ class SettingsActivity : AppCompatActivity() {
     private val app get() = WordDockApp.instance
     private var draft: WordDockSettings = WordDockSettings()
 
+    private lateinit var spNativeLanguage: Spinner
+    private lateinit var spComposeTargetLanguage: Spinner
     private lateinit var rgTranslate: RadioGroup
     private lateinit var aiFieldsContainer: View
     private lateinit var etBaseUrl: EditText
@@ -58,6 +61,8 @@ class SettingsActivity : AppCompatActivity() {
             finish()
         }
 
+        spNativeLanguage = findViewById(R.id.spNativeLanguage)
+        spComposeTargetLanguage = findViewById(R.id.spComposeTargetLanguage)
         rgTranslate = findViewById(R.id.rgTranslateEngine)
         aiFieldsContainer = findViewById(R.id.aiFieldsContainer)
         etBaseUrl = findViewById(R.id.etBaseUrl)
@@ -74,6 +79,7 @@ class SettingsActivity : AppCompatActivity() {
         btnPreviewVoice = findViewById(R.id.btnPreviewVoice)
         val btnSave = findViewById<TextView>(R.id.btnSaveSettings)
 
+        bindLanguageSpinners()
         bindTranslateRadio()
         bindTtsRadio()
         bindRateSlider()
@@ -110,10 +116,14 @@ class SettingsActivity : AppCompatActivity() {
             tvTranslateTestResult.text = "正在测试当前翻译引擎…"
             scope.launch {
                 try {
-                    val res = app.translator.translate(
-                        "The quiet library smelled of old paper.",
-                        app.store.getSettings()
-                    )
+                    val cfg = app.store.getSettings()
+                    val sample = if (cfg.nativeLanguage == "en") {
+                        "La bibliothèque silencieuse sentait le vieux papier."
+                    } else {
+                        "The quiet library smelled of old paper."
+                    }
+                    val srcLang = if (cfg.nativeLanguage == "en") "fr" else "en"
+                    val res = app.translator.translate(sample, cfg, srcLang, cfg.nativeLanguage)
                     tvTranslateTestResult.text = "测试成功：$res"
                 } catch (e: Exception) {
                     tvTranslateTestResult.text = "测试失败：${e.message}"
@@ -156,6 +166,35 @@ class SettingsActivity : AppCompatActivity() {
         app.audioPlayer.setStateListener(null)
         scope.cancel()
         super.onDestroy()
+    }
+
+    private fun bindLanguageSpinners() {
+        val langs = LanguageRegistry.SUPPORTED_LANGUAGES
+        val labels = langs.map { it.spinnerLabel() }
+
+        spNativeLanguage.adapter = ArrayAdapter(this, android.R.layout.simple_spinner_dropdown_item, labels)
+        spNativeLanguage.setSelection(
+            langs.indexOfFirst { it.code == draft.nativeLanguage }.coerceAtLeast(0),
+            false
+        )
+        spNativeLanguage.onItemSelectedListener = object : AdapterView.OnItemSelectedListener {
+            override fun onItemSelected(parent: AdapterView<*>?, v: View?, pos: Int, id: Long) {
+                draft = draft.copy(nativeLanguage = langs[pos].code, languageConfigured = true)
+            }
+            override fun onNothingSelected(parent: AdapterView<*>?) {}
+        }
+
+        spComposeTargetLanguage.adapter = ArrayAdapter(this, android.R.layout.simple_spinner_dropdown_item, labels)
+        spComposeTargetLanguage.setSelection(
+            langs.indexOfFirst { it.code == draft.composeTargetLanguage }.coerceAtLeast(0),
+            false
+        )
+        spComposeTargetLanguage.onItemSelectedListener = object : AdapterView.OnItemSelectedListener {
+            override fun onItemSelected(parent: AdapterView<*>?, v: View?, pos: Int, id: Long) {
+                draft = draft.copy(composeTargetLanguage = langs[pos].code)
+            }
+            override fun onNothingSelected(parent: AdapterView<*>?) {}
+        }
     }
 
     private fun bindTranslateRadio() {

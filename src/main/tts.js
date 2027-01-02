@@ -11,6 +11,11 @@ const {
 } = require('./constants');
 const { normalizeText } = require('./text');
 const { chunkParagraph } = require('./translator');
+const {
+  detectLanguage,
+  getLanguageInfo,
+  resolveEdgeVoiceForLang
+} = require('./languages');
 
 const EDGE_HOST = 'speech.platform.bing.com';
 const EDGE_PORT = 443;
@@ -424,7 +429,7 @@ class TtsService {
     this.clockSkewSeconds = 0;
   }
 
-  async synthesize({ text, settings, timeoutMs } = {}) {
+  async synthesize({ text, lang, settings, timeoutMs } = {}) {
     const normalized = normalizeText(text);
     if (!normalized) {
       throw new TtsError('没有可朗读的文字', 'empty');
@@ -436,23 +441,28 @@ class TtsService {
       );
     }
 
+    const spokenLang = lang || detectLanguage(normalized);
+    const langInfo = getLanguageInfo(spokenLang);
     const tts = normalizeTtsSettings(settings && settings.tts);
     if (tts.engine === 'browser') {
       return {
         mode: 'browser',
         provider: 'browser',
+        lang: langInfo.bcp47,
         rate: tts.rate
       };
     }
 
     if (tts.engine === 'edge') {
-      const cacheKey = `edge|${tts.edgeVoice}|${tts.rate}|${normalized}`;
+      const voice = resolveEdgeVoiceForLang(spokenLang, tts.edgeVoice);
+      const cacheKey = `edge|${voice}|${tts.rate}|${normalized}`;
       const cached = this.cache.get(cacheKey);
       if (cached) {
         return {
           mode: 'audio',
           provider: 'edge',
-          voice: tts.edgeVoice,
+          voice,
+          lang: langInfo.bcp47,
           rate: tts.rate,
           mimeType: 'audio/mpeg',
           audioBase64: cached.toString('base64'),
@@ -461,7 +471,7 @@ class TtsService {
       }
       const audio = await this._synthesizeEdge(
         normalized,
-        tts.edgeVoice,
+        voice,
         tts.rate,
         timeoutMs || DEFAULT_EDGE_TIMEOUT_MS
       );
@@ -469,7 +479,8 @@ class TtsService {
       return {
         mode: 'audio',
         provider: 'edge',
-        voice: tts.edgeVoice,
+        voice,
+        lang: langInfo.bcp47,
         rate: tts.rate,
         mimeType: 'audio/mpeg',
         audioBase64: audio.toString('base64'),
@@ -497,6 +508,7 @@ class TtsService {
           mode: 'audio',
           provider: 'openai',
           voice,
+          lang: langInfo.bcp47,
           rate: tts.rate,
           mimeType: 'audio/mpeg',
           audioBase64: cached.toString('base64'),
@@ -517,6 +529,7 @@ class TtsService {
         mode: 'audio',
         provider: 'openai',
         voice,
+        lang: langInfo.bcp47,
         rate: tts.rate,
         mimeType: 'audio/mpeg',
         audioBase64: audio.toString('base64'),

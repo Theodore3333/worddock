@@ -44,6 +44,8 @@ function normalizeEntry(raw) {
     id: typeof raw.id === 'string' && raw.id ? raw.id : null,
     text,
     translation,
+    sourceLang: typeof raw.sourceLang === 'string' ? raw.sourceLang.trim() : '',
+    targetLang: typeof raw.targetLang === 'string' ? raw.targetLang.trim() : '',
     status,
     error,
     provider: ENGINE_IDS.includes(raw.provider) ? raw.provider : 'free',
@@ -151,6 +153,18 @@ class Store {
   findByText(text) {
     const normalized = normalizeText(text);
     return this.entries.find((entry) => entry.text === normalized) || null;
+  }
+
+  findByTextAndTarget(text, targetLang) {
+    const normalized = normalizeText(text);
+    const target = typeof targetLang === 'string' ? targetLang.trim() : '';
+    return (
+      this.entries.find(
+        (entry) =>
+          entry.text === normalized &&
+          (!target || !entry.targetLang || entry.targetLang === target)
+      ) || null
+    );
   }
 
   addEntry(entry) {

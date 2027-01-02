@@ -1,5 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
-<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
+<com.worddock.android.overlay.SwipeRightDismissLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:id="@+id/swipeDismissRoot"
     android:layout_width="match_parent"
     android:layout_height="match_parent">
 
@@ -10,11 +11,12 @@
         android:background="@color/wd_scrim" />
 
     <LinearLayout
+        android:id="@+id/overlaySheet"
         android:layout_width="match_parent"
         android:layout_height="match_parent"
         android:layout_gravity="bottom"
         android:layout_marginLeft="12dp"
-        android:layout_marginTop="92dp"
+        android:layout_marginTop="88dp"
         android:layout_marginRight="12dp"
         android:layout_marginBottom="16dp"
         android:background="@drawable/bg_paper_sheet"
@@ -54,10 +56,10 @@
                 <TextView
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
-                    android:letterSpacing="0.16"
-                    android:text="WORDDOCK"
+                    android:letterSpacing="0.08"
+                    android:text="WORDDOCK · 右滑收起"
                     android:textColor="@color/wd_muted"
-                    android:textSize="9sp"
+                    android:textSize="9.5sp"
                     android:textStyle="bold" />
             </LinearLayout>
 
@@ -85,7 +87,7 @@
             android:layout_height="36dp"
             android:layout_marginTop="10dp"
             android:background="@drawable/bg_input"
-            android:hint="搜索历史英文、中文或译文"
+            android:hint="搜索历史原文、译文或来源"
             android:inputType="text"
             android:paddingLeft="11dp"
             android:paddingRight="11dp"
@@ -93,45 +95,71 @@
             android:textColorHint="@color/wd_muted"
             android:textSize="12.5sp" />
 
-        <!-- Quick Chinese->English (or English->Chinese) input directly below search -->
-        <LinearLayout
+        <!-- Auto-expanding multiline input for ANY language -->
+        <EditText
+            android:id="@+id/etQuickInput"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:layout_marginTop="8dp"
-            android:gravity="bottom"
+            android:background="@drawable/bg_input"
+            android:gravity="center_vertical|start"
+            android:hint="输入任意语言，选择目标语言后翻译…"
+            android:inputType="textMultiLine|textCapSentences"
+            android:maxLines="5"
+            android:minHeight="38dp"
+            android:overScrollMode="always"
+            android:paddingLeft="11dp"
+            android:paddingTop="8dp"
+            android:paddingRight="11dp"
+            android:paddingBottom="8dp"
+            android:scrollbars="vertical"
+            android:textColor="@color/wd_ink"
+            android:textColorHint="@color/wd_muted"
+            android:textSize="13sp" />
+
+        <!-- Target language picker + Translate + Clipboard row -->
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="6dp"
+            android:gravity="center_vertical"
             android:orientation="horizontal">
 
-            <EditText
-                android:id="@+id/etQuickInput"
+            <LinearLayout
                 android:layout_width="0dp"
-                android:layout_height="wrap_content"
+                android:layout_height="34dp"
                 android:layout_weight="1"
                 android:background="@drawable/bg_input"
-                android:gravity="center_vertical|start"
-                android:hint="输入中文译成英文，或输入英文…"
-                android:inputType="textMultiLine|textCapSentences"
-                android:maxLines="5"
-                android:minHeight="38dp"
-                android:overScrollMode="always"
-                android:paddingLeft="11dp"
-                android:paddingTop="8dp"
-                android:paddingRight="11dp"
-                android:paddingBottom="8dp"
-                android:scrollbars="vertical"
-                android:textColor="@color/wd_ink"
-                android:textColorHint="@color/wd_muted"
-                android:textSize="13sp" />
+                android:gravity="center_vertical"
+                android:orientation="horizontal"
+                android:paddingLeft="8dp"
+                android:paddingRight="4dp">
+
+                <TextView
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:text="→"
+                    android:textColor="@color/wd_green"
+                    android:textSize="12sp"
+                    android:textStyle="bold" />
+
+                <Spinner
+                    android:id="@+id/spQuickTargetLang"
+                    android:layout_width="0dp"
+                    android:layout_height="match_parent"
+                    android:layout_weight="1" />
+            </LinearLayout>
 
             <TextView
                 android:id="@+id/btnQuickSend"
                 android:layout_width="wrap_content"
-                android:layout_height="38dp"
+                android:layout_height="34dp"
                 android:layout_marginStart="6dp"
                 android:background="@drawable/bg_btn_primary"
                 android:gravity="center"
-                android:paddingLeft="12dp"
-                android:paddingRight="12dp"
-                android:text="译英文"
+                android:paddingLeft="13dp"
+                android:paddingRight="13dp"
+                android:text="翻译"
                 android:textColor="@color/wd_cream"
                 android:textSize="12.5sp"
                 android:textStyle="bold" />
@@ -139,7 +167,7 @@
             <TextView
                 android:id="@+id/btnPasteTranslate"
                 android:layout_width="wrap_content"
-                android:layout_height="38dp"
+                android:layout_height="34dp"
                 android:layout_marginStart="6dp"
                 android:background="@drawable/bg_btn_soft"
                 android:gravity="center"
@@ -207,10 +235,10 @@
                 android:gravity="center"
                 android:lineSpacingMultiplier="1.4"
                 android:padding="24dp"
-                android:text="还没有历史翻译\n在任意应用里选中英文，点「词坞翻译」或点上方「剪贴板」试试"
+                android:text="还没有历史翻译\n选中任意语言文字，或在上方输入框输入内容即可开始"
                 android:textColor="@color/wd_muted"
                 android:textSize="13sp"
                 android:visibility="gone" />
         </FrameLayout>
     </LinearLayout>
-</FrameLayout>
+</com.worddock.android.overlay.SwipeRightDismissLayout>

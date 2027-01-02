@@ -15,6 +15,8 @@ data class WordEntry(
     val id: String,
     val text: String,
     val translation: String = "",
+    val sourceLang: String = "",
+    val targetLang: String = "",
     val status: String = STATUS_PENDING,
     val error: String = "",
     val provider: String = ENGINE_FREE,
@@ -83,6 +85,9 @@ data class WordDockSettings(
         model = ""
     ),
     val mymemoryEmail: String = "",
+    val nativeLanguage: String = "zh-CN",
+    val composeTargetLanguage: String = "en",
+    val languageConfigured: Boolean = false,
     val tts: TtsSettings = TtsSettings(),
     val ballSide: String = "right",
     val ballYFraction: Float = 0.38f
@@ -126,6 +131,15 @@ data class WordDockSettings(
                 model = custom.model.trim()
             ),
             mymemoryEmail = mymemoryEmail.trim(),
+            nativeLanguage = com.worddock.android.data.LanguageRegistry.normalizeCode(
+                nativeLanguage,
+                com.worddock.android.data.LanguageRegistry.DEFAULT_NATIVE_LANGUAGE
+            ),
+            composeTargetLanguage = com.worddock.android.data.LanguageRegistry.normalizeCode(
+                composeTargetLanguage,
+                com.worddock.android.data.LanguageRegistry.DEFAULT_COMPOSE_TARGET_LANGUAGE
+            ),
+            languageConfigured = languageConfigured,
             tts = TtsSettings(
                 engine = safeTtsEngine,
                 rate = kotlin.math.round(clampedRate * 100f) / 100f,

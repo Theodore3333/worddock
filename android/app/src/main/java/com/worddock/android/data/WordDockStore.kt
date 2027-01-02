@@ -57,20 +57,26 @@ class WordDockStore(private val dataDir: File) {
     }
 
     /**
-     * Upsert an entry by normalized text. Returns Pair(entry, isDuplicate).
+     * Upsert an entry by normalized text (and targetLang when provided). Returns Pair(entry, isDuplicate).
      */
     fun upsertCapture(
         rawText: String,
-        source: WordSource = WordSource()
+        source: WordSource = WordSource(),
+        sourceLang: String = "",
+        targetLang: String = ""
     ): Pair<WordEntry, Boolean> {
         val text = TextNormalizer.normalize(rawText)
         val now = System.currentTimeMillis()
         synchronized(lock) {
-            val existing = _entries.value.firstOrNull { it.text == text }
+            val existing = _entries.value.firstOrNull {
+                it.text == text && (targetLang.isBlank() || it.targetLang.isBlank() || it.targetLang == targetLang)
+            }
             if (existing != null) {
                 val bumped = existing.copy(
                     capturedAt = now,
                     updatedAt = now,
+                    sourceLang = existing.sourceLang.ifBlank { sourceLang },
+                    targetLang = existing.targetLang.ifBlank { targetLang },
                     source = if (existing.source.label.isBlank() && source.label.isNotBlank()) source else existing.source
                 )
                 replaceLocked(bumped)
@@ -80,6 +86,8 @@ class WordDockStore(private val dataDir: File) {
                 id = UUID.randomUUID().toString(),
                 text = text,
                 translation = "",
+                sourceLang = sourceLang,
+                targetLang = targetLang,
                 status = WordEntry.STATUS_PENDING,
                 error = "",
                 provider = _settings.value.engine,

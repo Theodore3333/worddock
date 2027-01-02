@@ -209,7 +209,10 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
       sendResponse({ ok: false, code: 'EMPTY', message: '没有可朗读的文字。' });
       return undefined;
     }
-    requestTts({ text: message.text })
+    requestTts({
+      text: message.text,
+      lang: typeof message.lang === 'string' && message.lang ? message.lang : undefined
+    })
       .then((data) => {
         sendResponse({
           ok: true,
@@ -218,6 +221,7 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
           mimeType: data.mimeType || 'audio/mpeg',
           provider: data.provider || 'edge',
           voice: data.voice || '',
+          lang: data.lang || '',
           rate: data.rate || 1.0
         });
       })

@@ -32,7 +32,7 @@ object TextNormalizer {
         text.isNotEmpty() && CHINESE_CHAR.containsMatchIn(text)
 
     fun hasTranslatableText(text: String): Boolean =
-        hasTranslatableEnglish(text) || hasChinese(text)
+        LanguageRegistry.hasTranslatableText(text)
 
     fun isChineseToEnglish(text: String): Boolean {
         if (text.isEmpty()) return false
@@ -62,7 +62,7 @@ object TextNormalizer {
 
 /**
  * Deduplicates clipboard auto-translation across FloatingDockService and MainActivity
- * so newly copied English translates immediately once without re-triggering on stale text.
+ * so newly copied foreign text translates immediately once without re-triggering on stale text.
  */
 class ClipboardAutoTrigger {
     @Volatile
@@ -75,11 +75,13 @@ class ClipboardAutoTrigger {
         }
     }
 
-    fun consumeIfNew(raw: CharSequence?): String? {
+    fun consumeIfNew(raw: CharSequence?, nativeLanguage: String = LanguageRegistry.DEFAULT_NATIVE_LANGUAGE): String? {
         val clean = TextNormalizer.normalize(raw)
         if (clean.isEmpty() || clean.length > 2000) return null
         if (TextNormalizer.isBareUrl(clean)) return null
-        if (!TextNormalizer.hasTranslatableEnglish(clean)) return null
+        if (!LanguageRegistry.hasTranslatableText(clean)) return null
+        val detected = LanguageRegistry.detectLanguage(clean)
+        if (LanguageRegistry.sameFamily(detected, nativeLanguage)) return null
         if (clean == lastHandled) return null
         lastHandled = clean
         return clean

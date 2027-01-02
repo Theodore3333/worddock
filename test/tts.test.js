@@ -62,8 +62,31 @@ test('TtsService browser mode returns browser directive without network calls', 
   assert.deepEqual(result, {
     mode: 'browser',
     provider: 'browser',
+    lang: 'en-US',
     rate: 1.15
   });
+});
+
+test('TtsService edge engine auto-routes Japanese and Spanish to native neural voices', async () => {
+  const usedVoices = [];
+  const service = new TtsService({
+    edgeSynthesizeImpl: async ({ text, voice }) => {
+      usedVoices.push(voice);
+      return Buffer.from(`${voice}|${text}`);
+    }
+  });
+  const settings = normalizeSettings({
+    tts: { engine: 'edge', edgeVoice: 'en-US-EmmaMultilingualNeural', rate: 1.0 }
+  });
+
+  const jp = await service.synthesize({ text: 'こんにちは世界', settings });
+  assert.equal(jp.voice, 'ja-JP-NanamiNeural');
+  assert.equal(jp.lang, 'ja-JP');
+
+  const es = await service.synthesize({ text: 'Hola, ¿cómo estás?', settings });
+  assert.equal(es.voice, 'es-ES-ElviraNeural');
+  assert.equal(es.lang, 'es-ES');
+  assert.deepEqual(usedVoices, ['ja-JP-NanamiNeural', 'es-ES-ElviraNeural']);
 });
 
 test('TtsService edge engine synthesizes and caches audio by voice and rate', async () => {

@@ -56,6 +56,57 @@
             android:src="@drawable/ic_settings" />
     </LinearLayout>
 
+    <!-- First-run My Language quick picker -->
+    <LinearLayout
+        android:id="@+id/cardLangSetup"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="10dp"
+        android:background="@drawable/bg_btn_soft"
+        android:orientation="vertical"
+        android:padding="11dp"
+        android:visibility="gone">
+
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:gravity="center_vertical"
+            android:orientation="horizontal">
+
+            <TextView
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_weight="1"
+                android:text="选择常用语言 · Choose My Language"
+                android:textColor="@color/wd_green"
+                android:textSize="12sp"
+                android:textStyle="bold" />
+
+            <TextView
+                android:id="@+id/btnDismissLangSetup"
+                android:layout_width="24dp"
+                android:layout_height="24dp"
+                android:gravity="center"
+                android:text="×"
+                android:textColor="@color/wd_muted"
+                android:textSize="16sp"
+                android:textStyle="bold" />
+        </LinearLayout>
+
+        <HorizontalScrollView
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="7dp"
+            android:scrollbars="none">
+
+            <LinearLayout
+                android:id="@+id/langQuickPillsRow"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:orientation="horizontal" />
+        </HorizontalScrollView>
+    </LinearLayout>
+
     <!-- Floating Ball Status Card -->
     <LinearLayout
         android:layout_width="match_parent"
@@ -185,9 +236,9 @@
         android:id="@+id/etMainSearch"
         android:layout_width="match_parent"
         android:layout_height="36dp"
-        android:layout_marginTop="12dp"
+        android:layout_marginTop="10dp"
         android:background="@drawable/bg_input"
-        android:hint="搜索历史英文、中文或译文"
+        android:hint="搜索历史原文、译文或来源"
         android:inputType="text"
         android:paddingLeft="11dp"
         android:paddingRight="11dp"
@@ -195,45 +246,70 @@
         android:textColorHint="@color/wd_muted"
         android:textSize="12.5sp" />
 
-    <!-- Chinese->English (or English->Chinese) input directly below search -->
+    <!-- Auto-expanding multiline input for ANY language -->
+    <EditText
+        android:id="@+id/etMainQuickInput"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="7dp"
+        android:background="@drawable/bg_input"
+        android:gravity="center_vertical|start"
+        android:hint="输入任意语言，选择目标语言后翻译…"
+        android:inputType="textMultiLine|textCapSentences"
+        android:maxLines="5"
+        android:minHeight="38dp"
+        android:overScrollMode="always"
+        android:paddingLeft="11dp"
+        android:paddingTop="8dp"
+        android:paddingRight="11dp"
+        android:paddingBottom="8dp"
+        android:scrollbars="vertical"
+        android:textColor="@color/wd_ink"
+        android:textColorHint="@color/wd_muted"
+        android:textSize="13sp" />
+
     <LinearLayout
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
-        android:layout_marginTop="8dp"
-        android:gravity="bottom"
+        android:layout_marginTop="6dp"
+        android:gravity="center_vertical"
         android:orientation="horizontal">
 
-        <EditText
-            android:id="@+id/etMainQuickInput"
+        <LinearLayout
             android:layout_width="0dp"
-            android:layout_height="wrap_content"
+            android:layout_height="34dp"
             android:layout_weight="1"
             android:background="@drawable/bg_input"
-            android:gravity="center_vertical|start"
-            android:hint="输入中文译成英文，或输入英文…"
-            android:inputType="textMultiLine|textCapSentences"
-            android:maxLines="5"
-            android:minHeight="38dp"
-            android:overScrollMode="always"
-            android:paddingLeft="11dp"
-            android:paddingTop="8dp"
-            android:paddingRight="11dp"
-            android:paddingBottom="8dp"
-            android:scrollbars="vertical"
-            android:textColor="@color/wd_ink"
-            android:textColorHint="@color/wd_muted"
-            android:textSize="13sp" />
+            android:gravity="center_vertical"
+            android:orientation="horizontal"
+            android:paddingLeft="8dp"
+            android:paddingRight="4dp">
+
+            <TextView
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:text="→"
+                android:textColor="@color/wd_green"
+                android:textSize="12sp"
+                android:textStyle="bold" />
+
+            <Spinner
+                android:id="@+id/spMainTargetLang"
+                android:layout_width="0dp"
+                android:layout_height="match_parent"
+                android:layout_weight="1" />
+        </LinearLayout>
 
         <TextView
             android:id="@+id/btnMainQuickSend"
             android:layout_width="wrap_content"
-            android:layout_height="38dp"
+            android:layout_height="34dp"
             android:layout_marginStart="6dp"
             android:background="@drawable/bg_btn_primary"
             android:gravity="center"
-            android:paddingLeft="13dp"
-            android:paddingRight="13dp"
-            android:text="译英文"
+            android:paddingLeft="14dp"
+            android:paddingRight="14dp"
+            android:text="翻译"
             android:textColor="@color/wd_cream"
             android:textSize="12.5sp"
             android:textStyle="bold" />

@@ -2,6 +2,12 @@
 
 const { ENGINE_LABELS } = require('./constants');
 const { normalizeText, detectTranslationDirection } = require('./text');
+const {
+  normalizeLanguageCode,
+  getLanguageInfo,
+  detectLanguage,
+  buildSystemPromptForTarget
+} = require('./languages');
 
 const MYMEMORY_ENDPOINT = 'https://api.mymemory.translated.net/get';
 const FREE_CHUNK_CHARS = 420;
@@ -297,15 +303,29 @@ class Translator {
   }
 
   /**
-   * @param {{text:string, engine:string, settings:object, timeoutMs?:number, direction?:string}} options
+   * @param {{text:string, engine:string, settings:object, timeoutMs?:number, direction?:string, sourceLang?:string, targetLang?:string}} options
    * @returns {Promise<string>}
    */
-  async translate({ text, engine, settings, timeoutMs = DEFAULT_DEADLINE_MS, direction }) {
+  async translate({ text, engine, settings, timeoutMs = DEFAULT_DEADLINE_MS, direction, sourceLang, targetLang }) {
     const normalized = normalizeText(text);
     if (!normalized) {
       throw new TranslationError('没有可翻译的内容', 'empty');
     }
-    const resolvedDirection = direction || detectTranslationDirection(normalized);
+    const detectedSource = sourceLang
+      ? normalizeLanguageCode(sourceLang, detectLanguage(normalized))
+      : detectLanguage(normalized);
+    let resolvedTarget;
+    if (targetLang) {
+      resolvedTarget = normalizeLanguageCode(targetLang, 'en');
+    } else if (direction === 'zh-to-en') {
+      resolvedTarget = 'en';
+    } else if (direction === 'en-to-zh') {
+      resolvedTarget = 'zh-CN';
+    } else {
+      const legacyDir = detectTranslationDirection(normalized);
+      resolvedTarget = legacyDir === 'zh-to-en' ? 'en' : 'zh-CN';
+    }
+
     const safeEngine = this.queues.has(engine) ? engine : 'free';
     const queue = this._queueFor(safeEngine);
     const deadline = Date.now() + timeoutMs;
@@ -316,9 +336,21 @@ class Translator {
       }
       try {
         if (safeEngine === 'free') {
-          return await this._translateFree(normalized, settings, deadline, resolvedDirection);
+          return await this._translateFree(
+            normalized,
+            settings,
+            deadline,
+            detectedSource,
+            resolvedTarget
+          );
         }
-        return await this._translateAi(normalized, safeEngine, settings, deadline, resolvedDirection);
+        return await this._translateAi(
+          normalized,
+          safeEngine,
+          settings,
+          deadline,
+          resolvedTarget
+        );
       } catch (error) {
         if (error instanceof TranslationError) throw error;
         if (isNetworkError(error)) {
@@ -329,7 +361,13 @@ class Translator {
     });
   }
 
-  async _translateFree(text, settings, deadline, direction = 'en-to-zh') {
+  async _translateFree(text, settings, deadline, sourceLang = 'en', targetLang = 'zh-CN') {
+    const srcInfo = getLanguageInfo(sourceLang);
+    const dstInfo = getLanguageInfo(targetLang);
+    const effectiveSrc = srcInfo.mymemory === dstInfo.mymemory
+      ? (dstInfo.mymemory === 'en' ? 'zh-CN' : 'en')
+      : srcInfo.mymemory;
+    const langpair = `${effectiveSrc}|${dstInfo.mymemory}`;
     const paragraphs = text.split('\n');
     const translatedParagraphs = [];
 
@@ -345,7 +383,7 @@ class Translator {
           chunks[index],
           settings && settings.mymemoryEmail,
           deadline,
-          direction
+          langpair
         );
         translatedChunks.push(translated);
         if (index < chunks.length - 1) await sleep(120);
@@ -356,10 +394,10 @@ class Translator {
     return translatedParagraphs.join('\n').trim();
   }
 
-  async _requestMyMemory(chunk, email, deadline, direction = 'en-to-zh') {
+  async _requestMyMemory(chunk, email, deadline, langpair = 'en|zh-CN') {
     const url = new URL(MYMEMORY_ENDPOINT);
     url.searchParams.set('q', chunk);
-    url.searchParams.set('langpair', direction === 'zh-to-en' ? 'zh-CN|en' : 'en|zh-CN');
+    url.searchParams.set('langpair', langpair);
     if (email) url.searchParams.set('de', email);
 
     let lastError = null;
@@ -452,7 +490,7 @@ class Translator {
     throw lastError || new TranslationError('免费翻译暂时不可用，请稍后重试');
   }
 
-  async _requestAi(text, engine, settings, deadline, direction = 'en-to-zh') {
+  async _requestAi(text, engine, settings, deadline, targetLang = 'zh-CN') {
     const label = ENGINE_LABELS[engine] || 'AI';
     const config =
       settings && settings.providers && settings.providers[engine]
@@ -500,7 +538,11 @@ class Translator {
     if (apiKey) headers.Authorization = `Bearer ${apiKey}`;
 
     const systemPrompt =
-      direction === 'zh-to-en' ? ZH_TO_EN_SYSTEM_PROMPT : SYSTEM_PROMPT;
+      targetLang === 'en'
+        ? ZH_TO_EN_SYSTEM_PROMPT
+        : targetLang === 'zh-CN'
+          ? SYSTEM_PROMPT
+          : buildSystemPromptForTarget(targetLang);
     const body = JSON.stringify({
       model,
       messages: [
@@ -583,8 +625,8 @@ class Translator {
     throw lastError || new TranslationError('AI 翻译暂时不可用，请稍后重试。');
   }
 
-  async _translateAi(text, engine, settings, deadline, direction = 'en-to-zh') {
-    return this._requestAi(text, engine, settings, deadline, direction);
+  async _translateAi(text, engine, settings, deadline, targetLang = 'zh-CN') {
+    return this._requestAi(text, engine, settings, deadline, targetLang);
   }
 }
 

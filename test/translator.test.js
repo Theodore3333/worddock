@@ -323,3 +323,60 @@ test('translator switches to zh-CN|en for Chinese input on MyMemory and AI', asy
   assert.equal(seenPrompt, ZH_TO_EN_SYSTEM_PROMPT);
   assert.equal(aiOut, 'Inspiration strikes during quiet reading.');
 });
+
+test('universal multilingual detection and arbitrary target languages', async () => {
+  const {
+    detectLanguage,
+    resolveCaptureTargetLanguage,
+    resolveEdgeVoiceForLang
+  } = require('../src/main/languages');
+
+  assert.equal(detectLanguage('静かな図書館で本を読む'), 'ja');
+  assert.equal(detectLanguage('조용한 도서관에서 책을 읽다'), 'ko');
+  assert.equal(detectLanguage('Hola, ¿cómo estás hoy?'), 'es');
+  assert.equal(detectLanguage('Bonjour, merci beaucoup pour votre aide'), 'fr');
+  assert.equal(detectLanguage('Guten Morgen, ich danke dir sehr'), 'de');
+  assert.equal(detectLanguage('Привет, как дела'), 'ru');
+  assert.equal(detectLanguage('مرحبا كيف حالك'), 'ar');
+  assert.equal(detectLanguage('The quiet library smelled of old paper.'), 'en');
+
+  // Foreign user (English native) selecting Japanese -> translates to English
+  assert.deepEqual(
+    resolveCaptureTargetLanguage('こんにちは世界', {
+      nativeLanguage: 'en',
+      composeTargetLanguage: 'es'
+    }),
+    { sourceLang: 'ja', targetLang: 'en' }
+  );
+
+  // Chinese user selecting Spanish -> translates to Chinese
+  assert.deepEqual(
+    resolveCaptureTargetLanguage('Hola, ¿cómo estás?', {
+      nativeLanguage: 'zh-CN',
+      composeTargetLanguage: 'en'
+    }),
+    { sourceLang: 'es', targetLang: 'zh-CN' }
+  );
+
+  // Edge neural voice auto-routing per language
+  assert.equal(resolveEdgeVoiceForLang('ja', 'en-GB-SoniaNeural'), 'ja-JP-NanamiNeural');
+  assert.equal(resolveEdgeVoiceForLang('es', 'en-GB-SoniaNeural'), 'es-ES-ElviraNeural');
+  assert.equal(resolveEdgeVoiceForLang('en', 'en-GB-SoniaNeural'), 'en-GB-SoniaNeural');
+
+  // Free engine translates Chinese -> Japanese with zh-CN|ja
+  let seenPair = '';
+  const freeTranslator = new Translator({
+    fetchImpl: async (url) => {
+      seenPair = new URL(url).searchParams.get('langpair');
+      return mockResponse(200, myMemoryPayload('こんにちは'));
+    }
+  });
+  const jpOut = await freeTranslator.translate({
+    text: '你好',
+    engine: 'free',
+    settings: freeSettings,
+    targetLang: 'ja'
+  });
+  assert.equal(seenPair, 'zh-CN|ja');
+  assert.equal(jpOut, 'こんにちは');
+});

@@ -25,9 +25,12 @@ import android.view.MotionEvent
 import android.view.View
 import android.view.WindowManager
 import android.view.inputmethod.EditorInfo
+import android.widget.AdapterView
+import android.widget.ArrayAdapter
 import android.widget.EditText
 import android.widget.ImageButton
 import android.widget.ProgressBar
+import android.widget.Spinner
 import android.widget.TextView
 import android.widget.Toast
 import androidx.core.app.NotificationCompat
@@ -36,6 +39,7 @@ import androidx.recyclerview.widget.LinearLayoutManager
 import androidx.recyclerview.widget.RecyclerView
 import com.worddock.android.R
 import com.worddock.android.WordDockApp
+import com.worddock.android.data.LanguageRegistry
 import com.worddock.android.data.TextNormalizer
 import com.worddock.android.model.WordEntry
 import com.worddock.android.model.WordSource
@@ -505,12 +509,15 @@ class FloatingDockService : Service() {
         val btnQuickCopy = view.findViewById<TextView>(R.id.btnQuickCopy)
         val btnQuickSpeak = view.findViewById<TextView>(R.id.btnQuickSpeak)
 
-        val zhToEn = TextNormalizer.isChineseToEnglish(cleanText)
-        activeQuickCardSpeakIdleLabel = if (zhToEn) "🔊 朗读英文" else "🔊 朗读原文"
-        if (zhToEn) {
+        val settings = app.store.getSettings()
+        val (srcLang, dstLang) = LanguageRegistry.resolveCaptureTargetLanguage(cleanText, settings)
+        val nativeSource = LanguageRegistry.sameFamily(srcLang, settings.nativeLanguage)
+        val dstInfo = LanguageRegistry.getInfo(dstLang)
+        activeQuickCardSpeakIdleLabel = if (nativeSource) "🔊 朗读${dstInfo.shortLabel}" else "🔊 朗读原文"
+        if (nativeSource) {
             dividerBubbleSpeak.visibility = View.GONE
             btnBubbleSpeak.visibility = View.GONE
-            btnQuickCopy.text = "复制英文"
+            btnQuickCopy.text = "复制${dstInfo.shortLabel}"
             btnQuickSpeak.text = activeQuickCardSpeakIdleLabel
         }
 
@@ -524,6 +531,49 @@ class FloatingDockService : Service() {
                 true
             } else {
                 false
+            }
+        }
+
+        // Also allow swiping the floating quick result card right to dismiss
+        var cardDownX = 0f
+        var cardDownY = 0f
+        var cardSwiping = false
+        val cardSlop = (12 * dm.density)
+        cardContainer.setOnTouchListener { v, ev ->
+            when (ev.actionMasked) {
+                MotionEvent.ACTION_DOWN -> {
+                    cardDownX = ev.rawX
+                    cardDownY = ev.rawY
+                    cardSwiping = false
+                    false
+                }
+                MotionEvent.ACTION_MOVE -> {
+                    val dx = ev.rawX - cardDownX
+                    val dy = ev.rawY - cardDownY
+                    if (!cardSwiping && dx > cardSlop && dx > abs(dy) * 1.5f) {
+                        cardSwiping = true
+                    }
+                    if (cardSwiping) {
+                        v.translationX = dx.coerceAtLeast(0f)
+                        v.alpha = (1f - (dx / v.width.coerceAtLeast(1)) * 0.65f).coerceIn(0.25f, 1f)
+                        true
+                    } else {
+                        false
+                    }
+                }
+                MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
+                    if (!cardSwiping) return@setOnTouchListener false
+                    val dx = (ev.rawX - cardDownX).coerceAtLeast(0f)
+                    cardSwiping = false
+                    if (dx > v.width * 0.25f) {
+                        v.animate().translationX(v.width.toFloat() + 60f).alpha(0f).setDuration(150L)
+                            .withEndAction { hideQuickBubble() }.start()
+                    } else {
+                        v.animate().translationX(0f).alpha(1f).setDuration(140L).start()
+                    }
+                    true
+                }
+                else -> false
             }
         }
 
@@ -569,17 +619,20 @@ class FloatingDockService : Service() {
 
         val speakClick = View.OnClickListener {
             cancelAutoHide()
-            val speakTarget = TextNormalizer.speakableEnglishFor(
+            val resolved = LanguageRegistry.resolveSpeakTarget(
                 cleanText,
                 currentTranslation,
-                currentTranslation.isNotBlank()
+                srcLang,
+                dstLang,
+                currentTranslation.isNotBlank(),
+                settings.nativeLanguage
             )
-            if (speakTarget == null) {
-                Toast.makeText(this@FloatingDockService, "英文译文生成后即可朗读", Toast.LENGTH_SHORT).show()
+            if (resolved == null) {
+                Toast.makeText(this@FloatingDockService, "译文生成后即可朗读外语", Toast.LENGTH_SHORT).show()
                 return@OnClickListener
             }
             serviceScope.launch {
-                app.speakText(QUICK_BUBBLE_SPEAK_TAG, speakTarget) { msg ->
+                app.speakText(QUICK_BUBBLE_SPEAK_TAG, resolved.first, langCode = resolved.second) { msg ->
                     Toast.makeText(this@FloatingDockService, msg, Toast.LENGTH_SHORT).show()
                 }
             }
@@ -590,7 +643,7 @@ class FloatingDockService : Service() {
         btnQuickCopy.setOnClickListener {
             if (currentTranslation.isNotBlank()) {
                 copyToClipboard(currentTranslation)
-                Toast.makeText(this, if (zhToEn) "已复制英文" else "已复制译文", Toast.LENGTH_SHORT).show()
+                Toast.makeText(this, if (nativeSource) "已复制${dstInfo.shortLabel}" else "已复制译文", Toast.LENGTH_SHORT).show()
             }
         }
 
@@ -635,7 +688,8 @@ class FloatingDockService : Service() {
         clipboardCheckRunnable?.let { mainHandler.removeCallbacks(it) }
         val runnable = Runnable {
             readClipboardViaFocusedProbe { clip ->
-                val fresh = app.clipboardAutoTrigger.consumeIfNew(clip)
+                val nativeLang = app.store.getSettings().nativeLanguage
+                val fresh = app.clipboardAutoTrigger.consumeIfNew(clip, nativeLang)
                     ?: return@readClipboardViaFocusedProbe
                 showQuickBubble(fresh, sourceLabel, autoTranslate = true)
             }
@@ -726,30 +780,64 @@ class FloatingDockService : Service() {
         }
 
         val view = LayoutInflater.from(themedContext).inflate(R.layout.overlay_history_panel, null)
+        val swipeRoot = view.findViewById<SwipeRightDismissLayout>(R.id.swipeDismissRoot)
         val scrim = view.findViewById<View>(R.id.overlayScrim)
+        val sheet = view.findViewById<View>(R.id.overlaySheet)
         val btnClose = view.findViewById<ImageButton>(R.id.btnCloseOverlay)
         val btnSettings = view.findViewById<ImageButton>(R.id.btnOpenSettings)
         val btnPasteTranslate = view.findViewById<TextView>(R.id.btnPasteTranslate)
         val etQuickInput = view.findViewById<EditText>(R.id.etQuickInput)
+        val spQuickTargetLang = view.findViewById<Spinner>(R.id.spQuickTargetLang)
         val btnQuickSend = view.findViewById<TextView>(R.id.btnQuickSend)
         val etSearch = view.findViewById<EditText>(R.id.etSearch)
         val chipAll = view.findViewById<TextView>(R.id.chipAll)
         val chipStarred = view.findViewById<TextView>(R.id.chipStarred)
         val rvEntries = view.findViewById<RecyclerView>(R.id.rvEntries)
 
+        swipeRoot.targetSheet = sheet
+        swipeRoot.scrimView = scrim
+        swipeRoot.onDismiss = { hideHistoryPanel() }
+
+        val langs = LanguageRegistry.SUPPORTED_LANGUAGES
+        val langAdapter = ArrayAdapter(
+            themedContext,
+            android.R.layout.simple_spinner_dropdown_item,
+            langs.map { it.spinnerLabel() }
+        )
+        spQuickTargetLang.adapter = langAdapter
+        var selectedTargetLang = app.store.getSettings().composeTargetLanguage
+        spQuickTargetLang.setSelection(
+            langs.indexOfFirst { it.code == selectedTargetLang }.coerceAtLeast(0),
+            false
+        )
+        spQuickTargetLang.onItemSelectedListener = object : AdapterView.OnItemSelectedListener {
+            override fun onItemSelected(parent: AdapterView<*>?, v: View?, pos: Int, id: Long) {
+                val chosen = langs[pos].code
+                if (chosen != selectedTargetLang) {
+                    selectedTargetLang = chosen
+                    app.store.updateSettings { it.copy(composeTargetLanguage = chosen) }
+                }
+            }
+            override fun onNothingSelected(parent: AdapterView<*>?) {}
+        }
+
         val entriesAdapter = EntriesAdapter(
             onSpeak = { entry ->
-                val speakText = TextNormalizer.speakableEnglishFor(
+                val nativeLang = app.store.getSettings().nativeLanguage
+                val resolved = LanguageRegistry.resolveSpeakTarget(
                     entry.text,
                     entry.translation,
-                    entry.status == WordEntry.STATUS_DONE
+                    entry.sourceLang,
+                    entry.targetLang,
+                    entry.status == WordEntry.STATUS_DONE,
+                    nativeLang
                 )
-                if (speakText == null) {
-                    Toast.makeText(this@FloatingDockService, "英文译文生成后即可朗读", Toast.LENGTH_SHORT).show()
+                if (resolved == null) {
+                    Toast.makeText(this@FloatingDockService, "译文生成后即可朗读外语", Toast.LENGTH_SHORT).show()
                     return@EntriesAdapter
                 }
                 serviceScope.launch {
-                    app.speakText(entry.id, speakText) { msg ->
+                    app.speakText(entry.id, resolved.first, langCode = resolved.second) { msg ->
                         Toast.makeText(this@FloatingDockService, msg, Toast.LENGTH_SHORT).show()
                     }
                 }
@@ -757,7 +845,11 @@ class FloatingDockService : Service() {
             onStar = { entry -> app.store.toggleStar(entry.id) },
             onCopy = { entry ->
                 copyToClipboard(entry.translation)
-                val msg = if (TextNormalizer.isChineseToEnglish(entry.text)) "已复制英文" else "已复制译文"
+                val nativeLang = app.store.getSettings().nativeLanguage
+                val srcLang = entry.sourceLang.ifBlank { LanguageRegistry.detectLanguage(entry.text) }
+                val nativeSource = LanguageRegistry.sameFamily(srcLang, nativeLang)
+                val dstShort = entry.targetLang.takeIf { it.isNotBlank() }?.let { LanguageRegistry.getInfo(it).shortLabel }
+                val msg = if (nativeSource && dstShort != null) "已复制$dstShort" else "已复制译文"
                 Toast.makeText(this, msg, Toast.LENGTH_SHORT).show()
             },
             onRetry = { entry ->
@@ -785,32 +877,27 @@ class FloatingDockService : Service() {
 
         fun submitQuickInput() {
             val raw = TextNormalizer.normalize(etQuickInput.text)
-            if (raw.isEmpty() || (!TextNormalizer.hasChinese(raw) && !TextNormalizer.hasTranslatableEnglish(raw))) {
-                Toast.makeText(this, "请输入要翻译的中文或英文", Toast.LENGTH_SHORT).show()
+            if (raw.isEmpty() || !TextNormalizer.hasTranslatableText(raw)) {
+                Toast.makeText(this, "请输入要翻译的文字", Toast.LENGTH_SHORT).show()
                 return
             }
             etQuickInput.setText("")
-            val label = if (TextNormalizer.isChineseToEnglish(raw)) "中译英" else "手动查词"
+            val targetInfo = LanguageRegistry.getInfo(selectedTargetLang)
             if (searchQuery.isNotEmpty() || filterStarredOnly) {
                 searchQuery = ""
                 filterStarredOnly = false
                 etSearch.setText("")
             }
             serviceScope.launch {
-                app.captureAndTranslate(raw, WordSource(app = "overlay", label = label))
+                app.captureAndTranslate(
+                    raw,
+                    WordSource(app = "overlay", label = "译为${targetInfo.shortLabel}"),
+                    targetLangOverride = selectedTargetLang
+                )
                 rvEntries.scrollToPosition(0)
             }
         }
 
-        etQuickInput.addTextChangedListener(object : TextWatcher {
-            override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) {}
-            override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) {
-                val clean = TextNormalizer.normalize(s)
-                btnQuickSend.text =
-                    if (clean.isEmpty() || TextNormalizer.isChineseToEnglish(clean)) "译英文" else "译中文"
-            }
-            override fun afterTextChanged(s: Editable?) {}
-        })
         etQuickInput.setOnEditorActionListener { _, actionId, _ ->
             if (actionId == EditorInfo.IME_ACTION_SEND || actionId == EditorInfo.IME_ACTION_DONE) {
                 submitQuickInput()
@@ -869,10 +956,11 @@ class FloatingDockService : Service() {
         runCatching { windowManager.addView(view, params) }
         refreshPanelList(app.store.getEntries())
 
-        // Once the focusable history panel attaches, auto-translate newly copied English immediately
+        // Once the focusable history panel attaches, auto-translate newly copied foreign text immediately
         view.postDelayed({
             if (panelView !== view) return@postDelayed
-            val freshClip = app.clipboardAutoTrigger.consumeIfNew(readClipboardText())
+            val nativeLang = app.store.getSettings().nativeLanguage
+            val freshClip = app.clipboardAutoTrigger.consumeIfNew(readClipboardText(), nativeLang)
                 ?: return@postDelayed
             serviceScope.launch {
                 app.captureAndTranslate(freshClip, WordSource(app = "clipboard", label = "剪贴板"))

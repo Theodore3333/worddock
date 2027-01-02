@@ -548,6 +548,8 @@
   let currentSource = null;
   let currentAnchor = null;
   let currentTranslation = '';
+  let currentSourceLang = '';
+  let currentTargetLang = '';
   let currentDuplicate = false;
   let currentError = '';
 
@@ -591,10 +593,12 @@
   }
 
   function looksTranslatable(text) {
-    if (looksEnglish(text)) return true;
     const compact = String(text || '').replace(/\s+/g, '');
     if (!compact) return false;
-    return /[\u4e00-\u9fff]/.test(compact);
+    if (/[\u3040-\u30ff\u3400-\u9fff\uac00-\ud7af\u0400-\u04ff\u0600-\u06ff\u0e00-\u0e7f]/.test(compact)) {
+      return true;
+    }
+    return /[A-Za-zÀ-ÖØ-öø-ÿ]{2,}/.test(compact);
   }
 
   function isNodeInHost(node) {
@@ -1051,7 +1055,21 @@
     }
   }
 
-  async function speakWithBrowserSpeech(requestSeq, requestedText, rate = 1.0) {
+  function pickVoiceForLang(voices, langTag = 'en-US') {
+    const list = Array.isArray(voices) ? voices : [];
+    const base = String(langTag || 'en-US').toLowerCase().split(/[-_]/)[0];
+    if (base === 'en') return pickEnglishVoice(list);
+    const exact = list.find(
+      (v) => v && typeof v.lang === 'string' && v.lang.toLowerCase() === String(langTag).toLowerCase()
+    );
+    if (exact) return exact;
+    const sameBase = list.find(
+      (v) => v && typeof v.lang === 'string' && v.lang.toLowerCase().startsWith(`${base}`)
+    );
+    return sameBase || pickEnglishVoice(list);
+  }
+
+  async function speakWithBrowserSpeech(requestSeq, requestedText, rate = 1.0, langTag = 'en-US') {
     if (!supportsSpeech()) {
       speechState = 'error';
       updateSpeechUi();
@@ -1064,16 +1082,9 @@
       return;
     }
 
-    const voice = pickEnglishVoice(voices);
-    if (!voice) {
-      speechState = 'error';
-      updateSpeechUi();
-      scheduleSpeechErrorReset();
-      return;
-    }
-
+    const voice = pickVoiceForLang(voices, langTag);
     const utterance = new SpeechSynthesisUtterance(requestedText);
-    utterance.lang = voice && voice.lang ? voice.lang : 'en-US';
+    utterance.lang = (voice && voice.lang) || langTag || 'en-US';
     const numericRate = Number(rate);
     utterance.rate =
       Number.isFinite(numericRate) && numericRate >= 0.5 && numericRate <= 2
@@ -1119,8 +1130,13 @@
       return;
     }
 
-    const zhToEn = isChineseToEnglish(currentText);
-    const requestedText = zhToEn ? currentTranslation : currentText;
+    const useTranslated =
+      mode === 'result' &&
+      currentTranslation &&
+      ((currentSourceLang && currentTargetLang && isChineseToEnglish(currentText)) ||
+        (!currentSourceLang && isChineseToEnglish(currentText)));
+    const requestedText = useTranslated ? currentTranslation : currentText;
+    const requestedLang = useTranslated ? currentTargetLang : currentSourceLang;
     if (!requestedText) return;
 
     clearSpeechErrorTimer();
@@ -1133,7 +1149,8 @@
     try {
       desktopTts = await sendCapture({
         type: 'WORDDOCK_TTS',
-        text: requestedText
+        text: requestedText,
+        lang: requestedLang || undefined
       });
     } catch {
       desktopTts = null;
@@ -1153,7 +1170,12 @@
         );
         if (played) return;
       } else if (desktopTts.mode === 'browser') {
-        await speakWithBrowserSpeech(requestSeq, requestedText, desktopTts.rate);
+        await speakWithBrowserSpeech(
+          requestSeq,
+          requestedText,
+          desktopTts.rate,
+          desktopTts.lang || 'en-US'
+        );
         return;
       }
     }
@@ -1163,7 +1185,8 @@
     await speakWithBrowserSpeech(
       requestSeq,
       requestedText,
-      (desktopTts && desktopTts.rate) || 1.0
+      (desktopTts && desktopTts.rate) || 1.0,
+      (desktopTts && desktopTts.lang) || 'en-US'
     );
   }
 
@@ -1199,7 +1222,6 @@
   }
 
   function buildIdle() {
-    const zhToEn = isChineseToEnglish(currentText);
     return el(
       'div',
       { class: 'wd-pill' },
@@ -1210,14 +1232,14 @@
           type: 'button',
           attrs: {
             'data-wd-action': 'send',
-            title: zhToEn ? '翻译为英文并存入词坞' : '翻译并存入单词本'
+            title: '翻译并存入词坞'
           }
         },
         buildMark(true),
         el('span', { class: 'wd-send-text' }, '发送到词坞')
       ),
-      !zhToEn ? el('span', { class: 'wd-sep', attrs: { 'aria-hidden': 'true' } }) : null,
-      !zhToEn ? buildSpeakButton({ compact: true, label: '朗读' }) : null,
+      el('span', { class: 'wd-sep', attrs: { 'aria-hidden': 'true' } }),
+      buildSpeakButton({ compact: true, label: '朗读' }),
       buildClose()
     );
   }
@@ -1464,6 +1486,8 @@
     currentSource = null;
     currentAnchor = null;
     currentTranslation = '';
+    currentSourceLang = '';
+    currentTargetLang = '';
     currentDuplicate = false;
     currentError = '';
   }
@@ -1666,6 +1690,8 @@
           entry.translation.trim()
         ) {
           currentTranslation = entry.translation;
+          currentSourceLang = entry.sourceLang || '';
+          currentTargetLang = entry.targetLang || '';
           currentDuplicate = response.duplicate === true;
           currentError = '';
           mode = 'result';

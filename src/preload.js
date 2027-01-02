@@ -35,7 +35,7 @@ contextBridge.exposeInMainWorld('worddock', {
   toggleStar: (id) => ipcRenderer.invoke('entries:toggleStar', id),
   deleteEntry: (id) => ipcRenderer.invoke('entries:delete', id),
   retryEntry: (id) => ipcRenderer.invoke('entries:retry', id),
-  translateManual: (text) => ipcRenderer.invoke('entries:translateManual', text),
+  translateManual: (payload) => ipcRenderer.invoke('entries:translateManual', payload),
 
   updateSettings: (patch) => ipcRenderer.invoke('settings:update', patch),
   testTranslation: (patch) => ipcRenderer.invoke('settings:test', patch),

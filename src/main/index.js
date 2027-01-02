@@ -32,11 +32,16 @@ const { TtsService, TtsError } = require('./tts');
 const { startBridge, HttpError } = require('./bridge');
 const {
   normalizeText,
-  hasTranslatableEnglish,
-  hasChinese,
-  isChineseToEnglish,
   sanitizeSource
 } = require('./text');
+const {
+  SUPPORTED_LANGUAGES,
+  normalizeLanguageCode,
+  getLanguageInfo,
+  hasTranslatableText,
+  detectLanguage,
+  resolveCaptureTargetLanguage
+} = require('./languages');
 const { computeDockBounds, clampDockWidth } = require('./dock');
 
 const APP_DISPLAY_NAME = APP_NAME;
@@ -206,6 +211,7 @@ function getMeta() {
     homeDir: os.homedir(),
     chromeInstalled: detectChrome(),
     packaged: app.isPackaged,
+    languages: SUPPORTED_LANGUAGES,
     ttsVoices: {
       edge: EDGE_TTS_VOICES,
       openai: OPENAI_TTS_VOICES
@@ -868,7 +874,9 @@ function beginTranslation(entry) {
     .translate({
       text: entry.text,
       engine,
-      settings: settingsSnapshot
+      settings: settingsSnapshot,
+      sourceLang: entry.sourceLang || undefined,
+      targetLang: entry.targetLang || undefined
     })
     .then((translation) => {
       const current = store.getEntry(entry.id);
@@ -907,20 +915,31 @@ async function handleCapture(payload) {
   if (text.length > MAX_TEXT_LENGTH) {
     throw new HttpError(413, `选中的文字超过 ${MAX_TEXT_LENGTH} 个字符，请分段翻译`);
   }
-  if (!hasTranslatableEnglish(text) && !hasChinese(text)) {
-    throw new HttpError(400, '请选择包含英文或中文的文字');
+  if (!hasTranslatableText(text)) {
+    throw new HttpError(400, '请选择可翻译的文字');
   }
+
+  const settings = store.getSettings();
+  const explicitTarget =
+    payload && typeof payload.targetLang === 'string' && payload.targetLang.trim()
+      ? normalizeLanguageCode(payload.targetLang, settings.composeTargetLanguage)
+      : '';
+  const resolved = explicitTarget
+    ? { sourceLang: detectLanguage(text), targetLang: explicitTarget }
+    : resolveCaptureTargetLanguage(text, settings);
 
   const source = sanitizeSource(payload.source);
   const now = nowIso();
 
-  let entry = store.findByText(text);
+  let entry = store.findByTextAndTarget(text, resolved.targetLang);
   let duplicate = false;
 
   if (entry) {
     duplicate = true;
     entry.capturedAt = now;
     entry.updatedAt = now;
+    if (!entry.sourceLang) entry.sourceLang = resolved.sourceLang;
+    if (!entry.targetLang) entry.targetLang = resolved.targetLang;
     store.saveEntries();
     broadcastEntries();
 
@@ -942,9 +961,11 @@ async function handleCapture(payload) {
     id: crypto.randomUUID(),
     text,
     translation: '',
+    sourceLang: resolved.sourceLang,
+    targetLang: resolved.targetLang,
     status: 'pending',
     error: '',
-    provider: store.getSettings().engine,
+    provider: settings.engine,
     source,
     createdAt: now,
     updatedAt: now,
@@ -966,6 +987,7 @@ async function handleSpeak(payload) {
   try {
     return await ttsService.synthesize({
       text: payload && payload.text,
+      lang: payload && typeof payload.lang === 'string' ? payload.lang : undefined,
       settings: store.getSettings()
     });
   } catch (error) {
@@ -1087,13 +1109,24 @@ function setupIpc() {
     return { entry };
   });
 
-  ipcMain.handle('entries:translateManual', async (_event, rawText) => {
-    const text = normalizeText(typeof rawText === 'string' ? rawText : '');
-    const label = isChineseToEnglish(text) ? '中译英' : '手动查词';
+  ipcMain.handle('entries:translateManual', async (_event, payload) => {
+    const rawText =
+      typeof payload === 'string'
+        ? payload
+        : payload && typeof payload.text === 'string'
+          ? payload.text
+          : '';
+    const text = normalizeText(rawText);
+    const settings = store.getSettings();
+    const targetLang =
+      payload && typeof payload === 'object' && typeof payload.targetLang === 'string' && payload.targetLang.trim()
+        ? normalizeLanguageCode(payload.targetLang, settings.composeTargetLanguage)
+        : settings.composeTargetLanguage;
+    const targetInfo = getLanguageInfo(targetLang);
     return handleCapture({
       text,
-      allowChinese: true,
-      source: { title: label, url: '' }
+      targetLang,
+      source: { title: `译为${targetInfo.shortLabel}`, url: '' }
     });
   });
 
@@ -1106,11 +1139,19 @@ function setupIpc() {
 
   ipcMain.handle('settings:test', async (_event, patch) => {
     const candidate = mergeUserSettings(store.getSettings(), patch);
+    const targetLang = candidate.nativeLanguage || 'zh-CN';
+    const sampleText =
+      targetLang === 'en'
+        ? 'La bibliothèque silencieuse sentait le vieux papier.'
+        : 'The quiet library smelled of old paper.';
+    const sampleSource = targetLang === 'en' ? 'fr' : 'en';
     try {
       const translation = await translator.translate({
-        text: 'The quiet library smelled of old paper.',
+        text: sampleText,
         engine: candidate.engine,
         settings: candidate,
+        sourceLang: sampleSource,
+        targetLang,
         timeoutMs: 40_000
       });
       return { ok: true, translation, engine: candidate.engine };
@@ -1128,6 +1169,7 @@ function setupIpc() {
       return { ok: false, error: '词坞还没有准备好，请稍后重试' };
     }
     const text = payload && typeof payload.text === 'string' ? payload.text : '';
+    const lang = payload && typeof payload.lang === 'string' ? payload.lang : undefined;
     const candidate =
       payload && payload.patch
         ? mergeUserSettings(store.getSettings(), payload.patch)
@@ -1135,6 +1177,7 @@ function setupIpc() {
     try {
       const result = await ttsService.synthesize({
         text,
+        lang,
         settings: candidate
       });
       return { ok: true, ...result };

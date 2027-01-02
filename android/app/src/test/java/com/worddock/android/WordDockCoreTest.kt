@@ -1,6 +1,7 @@
 package com.worddock.android
 
 import com.worddock.android.data.ClipboardAutoTrigger
+import com.worddock.android.data.LanguageRegistry
 import com.worddock.android.data.TextNormalizer
 import com.worddock.android.data.WordDockStore
 import com.worddock.android.engine.EdgeTtsClient
@@ -188,6 +189,43 @@ class WordDockCoreTest {
         assertEquals(
             "serendipity",
             TextNormalizer.speakableEnglishFor("serendipity", "意外发现", isDone = true)
+        )
+    }
+
+    @Test
+    fun universalMultilingualDetectionVoiceRoutingAndTargetResolution() {
+        assertEquals("ja", LanguageRegistry.detectLanguage("静かな図書館で本を読む"))
+        assertEquals("ko", LanguageRegistry.detectLanguage("조용한 도서관에서 책을 읽다"))
+        assertEquals("es", LanguageRegistry.detectLanguage("Hola, ¿cómo estás hoy?"))
+        assertEquals("fr", LanguageRegistry.detectLanguage("Bonjour, merci beaucoup pour votre aide"))
+        assertEquals("de", LanguageRegistry.detectLanguage("Guten Morgen, ich danke dir sehr"))
+        assertEquals("ru", LanguageRegistry.detectLanguage("Привет, как дела"))
+        assertEquals("ar", LanguageRegistry.detectLanguage("مرحبا كيف حالك"))
+        assertEquals("en", LanguageRegistry.detectLanguage("The quiet library smelled of old paper."))
+
+        // English user selecting Japanese -> translates to English
+        val enSettings = WordDockSettings(nativeLanguage = "en", composeTargetLanguage = "es")
+        assertEquals("ja" to "en", LanguageRegistry.resolveCaptureTargetLanguage("こんにちは世界", enSettings))
+
+        // Chinese user selecting Spanish -> translates to Chinese
+        val zhSettings = WordDockSettings(nativeLanguage = "zh-CN", composeTargetLanguage = "en")
+        assertEquals("es" to "zh-CN", LanguageRegistry.resolveCaptureTargetLanguage("Hola, ¿cómo estás?", zhSettings))
+
+        // Native Edge neural voices per language
+        assertEquals("ja-JP-NanamiNeural", LanguageRegistry.resolveEdgeVoiceForLang("ja", "en-GB-SoniaNeural"))
+        assertEquals("es-ES-ElviraNeural", LanguageRegistry.resolveEdgeVoiceForLang("es", "en-GB-SoniaNeural"))
+        assertEquals("en-GB-SoniaNeural", LanguageRegistry.resolveEdgeVoiceForLang("en", "en-GB-SoniaNeural"))
+
+        // Arbitrary target language pair & speak target
+        assertEquals("zh-CN|ja", TranslatorService.resolveLangPair("你好", targetLang = "ja"))
+        assertEquals("zh-CN|es", TranslatorService.resolveLangPair("你好", targetLang = "es"))
+        assertEquals(
+            "こんにちは" to "ja",
+            LanguageRegistry.resolveSpeakTarget("你好", "こんにちは", "zh-CN", "ja", isDone = true, nativeLanguage = "zh-CN")
+        )
+        assertEquals(
+            "Hola, ¿cómo estás?" to "es",
+            LanguageRegistry.resolveSpeakTarget("Hola, ¿cómo estás?", "你好，你怎么样？", "es", "zh-CN", isDone = true, nativeLanguage = "zh-CN")
         )
     }
 }
