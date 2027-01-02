@@ -1623,20 +1623,31 @@
   function friendlySendError(error) {
     const message =
       (error && error.message) || '发送失败，请稍后重试。';
-    if (/extension context invalidated/i.test(message)) {
-      return '扩展已更新，请刷新文章页后重试。';
+    if (
+      /extension context invalidated/i.test(message) ||
+      /reading 'sendMessage'/i.test(message)
+    ) {
+      return '扩展已更新，请刷新当前网页后重试。';
     }
     if (/receiving end does not exist|message port closed/i.test(message)) {
-      return '扩展暂时没有响应，请刷新文章页后重试。';
+      return '扩展暂时没有响应，请刷新当前网页后重试。';
     }
     return message;
   }
 
   function sendCapture(message) {
     return new Promise((resolve, reject) => {
+      if (
+        typeof chrome === 'undefined' ||
+        !chrome.runtime ||
+        typeof chrome.runtime.sendMessage !== 'function'
+      ) {
+        reject(new Error('Extension context invalidated'));
+        return;
+      }
       try {
         chrome.runtime.sendMessage(message, (response) => {
-          const lastError = chrome.runtime.lastError;
+          const lastError = chrome.runtime && chrome.runtime.lastError;
           if (lastError) {
             reject(new Error(lastError.message || '无法连接扩展后台。'));
             return;
